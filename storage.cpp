@@ -3,6 +3,7 @@
 #include <MIDI.h>
 #include <Preferences.h>
 #include "config.h"
+#include "driver/gpio.h"
 
 extern Adafruit_USBD_MIDI usb_midi;
 extern MIDI_NAMESPACE::MidiInterface<Adafruit_USBD_MIDI> MIDI;
@@ -77,6 +78,9 @@ void sendFullStateToWeb() {
 void handleSysEx(byte* array, unsigned size) {
     if (size < 3 || array[1] != 0x7D) return; 
     byte type = array[2];
+#if DEBUG_LOG
+    if (type != 0x02) Serial.printf("SYSEX type=%d size=%u\n", type, size);
+#endif
 
     if (type == 0x01) { // Live Pad Update
         int i = array[3];
@@ -91,7 +95,7 @@ void handleSysEx(byte* array, unsigned size) {
             inputs[i].b = (array[15] << 7) | array[16];
         }
     } else if (type == 0x02) { // Global Update
-        global.midiChannel = array[3];
+        global.midiChannel = constrain((int)array[3], 1, 16);
         global.idleR = (array[4] << 7) | array[5];
         global.idleG = (array[6] << 7) | array[7];
         global.idleB = (array[8] << 7) | array[9];
@@ -101,9 +105,14 @@ void handleSysEx(byte* array, unsigned size) {
         }
         if (size >= 15) {  // rim switch mode + right-switch note
             global.rimSwitch = array[12] ? 1 : 0;
-            global.rimNoteR = array[13];
-            applyPinModes();
+            global.rimNoteR = array[13] & 0x7F;
+            if (!global.rimSwitch) gpio_pullup_dis(GPIO_NUM_2);   // the trigger loop re-asserts it while rim mode is on
         }
+#if DEBUG_LOG
+        Serial.printf("SYSEX global size=%u ch=%d idle=%d,%d,%d xtalk=%d pairMask=%d rimSwitch=%d rimNoteR=%d\n",
+                      size, global.midiChannel, global.idleR, global.idleG, global.idleB,
+                      global.crosstalk, global.pairMask, global.rimSwitch, global.rimNoteR);
+#endif
         neopixelWrite(RGB_PIN, global.idleR, global.idleG, global.idleB);
     } else if (type == 0x03) { // Save
         saveAllConfigs();

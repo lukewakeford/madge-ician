@@ -87,10 +87,12 @@ static void fireNote(int i, int peak, uint32_t now) {
 }
 
 static void updateRing(uint32_t now) {
-    static bool pullupSet = false;
     ringLevel = analogRead(2);
-    // analogRead takes over the pin and drops the pull-up, so re-enable it once the ADC has set the pin up
-    if (!pullupSet) { gpio_pullup_en(GPIO_NUM_2); pullupSet = true; }
+    // analogRead (re)configures the pin and drops the pull-up, so assert it after every read
+    gpio_pullup_en(GPIO_NUM_2);
+    // Forget old closures so a stale timestamp can't alias into the window when micros() wraps (~71 min)
+    if (ringLeftAt && (uint32_t)(now - ringLeftAt) > RIM_LOOKBACK_US) ringLeftAt = 0;
+    if (ringRightAt && (uint32_t)(now - ringRightAt) > RIM_LOOKBACK_US) ringRightAt = 0;
     uint8_t cls = ringLevel < RIM_LEFT_MAX ? 1 : (ringLevel < RIM_RIGHT_MAX ? 2 : 0);
     // Two consecutive samples in the same class, so a transition glitch isn't mistaken for the right switch
     if (cls == ringPrevCls) {

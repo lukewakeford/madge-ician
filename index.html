@@ -253,7 +253,7 @@
             <div class="input-row">
                 <label>MIDI Channel <input type="number" id="globalChannel" min="1" max="16" oninput="updateGlobal()"></label>
             </div>
-            <button class="btn-reset" style="margin-top: 0;" onclick="resetToDefaults()">Reset All Inputs to GM Defaults</button>
+            <button class="btn-reset" style="margin-top: 0;" onclick="resetToDefaults()">Reset All Inputs to Defaults</button>
         </div>
 
         <div class="section" style="grid-area: monitor;">
@@ -426,7 +426,7 @@
     }
 
     function resetToDefaults() {
-        if (!confirm("Reset to General MIDI drum layout?")) return;
+        if (!confirm("Reset all inputs to their default notes and settings?")) return;
         const gmNotes = [36, 38, 42, 46, 39, 45, 47, 50, 48, 37]; 
         for (let i = 0; i < 10; i++) {
             pads[i].enabled = i < 2 ? 1 : 0;

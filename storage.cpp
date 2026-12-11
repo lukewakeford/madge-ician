@@ -8,7 +8,7 @@ extern Adafruit_USBD_MIDI usb_midi;
 extern MIDI_NAMESPACE::MidiInterface<Adafruit_USBD_MIDI> MIDI;
 Preferences prefs;
 
-GlobalConfig global = {1, 50, 50, 50}; 
+GlobalConfig global = {1, 50, 50, 50, 50, 0}; 
 InputConfig inputs[10] = {
   {true, 60, 250, 80, 5, 255, 0, 0},   {true, 62, 250, 80, 5, 0, 255, 0},
   {false, 64, 250, 80, 5, 0, 0, 255},   {false, 65, 250, 80, 5, 255, 255, 0},
@@ -27,7 +27,10 @@ void saveAllConfigs() {
 void loadAllConfigs() {
     prefs.begin(PREFS_NAME, true);
     if (prefs.isKey("global")) {
-        prefs.getBytes("global", &global, sizeof(GlobalConfig));
+        // Older firmware stored a shorter struct; copy what is there, keep defaults for the rest
+        size_t len = prefs.getBytesLength("global");
+        if (len > sizeof(GlobalConfig)) len = sizeof(GlobalConfig);
+        prefs.getBytes("global", &global, len);
         prefs.getBytes("inputs", &inputs, sizeof(inputs));
     }
     prefs.end();
@@ -62,6 +65,9 @@ void sendFullStateToWeb() {
         split(inputs[i].b);
     }
 
+    dump[pos++] = global.crosstalk & 0x7F;
+    dump[pos++] = global.pairMask & 0x7F;
+
     dump[pos++] = 0xF7; 
     usb_midi.write(dump, pos);
 }
@@ -87,6 +93,10 @@ void handleSysEx(byte* array, unsigned size) {
         global.idleR = (array[4] << 7) | array[5];
         global.idleG = (array[6] << 7) | array[7];
         global.idleB = (array[8] << 7) | array[9];
+        if (size >= 13) {  // newer console also sends crosstalk + stereo pair mask
+            global.crosstalk = array[10];
+            global.pairMask = array[11];
+        }
         neopixelWrite(RGB_PIN, global.idleR, global.idleG, global.idleB);
     } else if (type == 0x03) { // Save
         saveAllConfigs();

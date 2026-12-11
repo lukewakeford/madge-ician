@@ -1,0 +1,415 @@
+diff --git a/config.h b/config.h
+index 7baf8f1..f7674af 100644
+--- a/config.h
++++ b/config.h
+@@ -12,12 +12,20 @@
+ #define CC_FETCH      127
+ #define PREFS_NAME    "magician-v2"
+ 
++// Trigger engine tuning
++#define ADC_MAX        4095   // ESP32-S3 ADC is 12-bit; thresholds are in raw ADC counts
++#define VEL_CEILING    2047   // Peak (raw counts) that maps to velocity 127
++#define MIN_SCAN_MS    2
++#define NOTE_GATE_MS   50     // How long after Note On before Note Off is sent
++
+ // Global Device Settings
+ struct GlobalConfig {
+   int midiChannel;
+   int idleR;
+   int idleG;
+   int idleB;
++  int crosstalk;   // 0-100: a stereo pair's weaker zone must reach this % of the stronger zone to fire
++  int pairMask;    // bit n set = inputs (2n, 2n+1) are the head/rim of one stereo pad
+ };
+ 
+ // Per-Pad Settings
+diff --git a/index.html b/index.html
+index 6eda398..0faf28e 100644
+--- a/index.html
++++ b/index.html
+@@ -192,12 +192,16 @@
+             </div>
+             <div class="input-row" style="flex-direction: column; align-items: flex-start;">
+                 <label>Threshold <input type="number" class="val-input" id="val-thresh" oninput="syncFromInput('thresh')"></label>
+-                <input type="range" id="inp-thresh" min="0" max="1023" oninput="syncFromSlider('thresh')">
++                <input type="range" id="inp-thresh" min="0" max="2000" oninput="syncFromSlider('thresh')">
+             </div>
+             <div class="input-row" style="flex-direction: column; align-items: flex-start;">
+                 <label>Mask Time (ms) <input type="number" class="val-input" id="val-mask" oninput="syncFromInput('mask')"></label>
+                 <input type="range" id="inp-mask" min="0" max="500" oninput="syncFromSlider('mask')">
+             </div>
++            <div class="input-row" style="flex-direction: column; align-items: flex-start;">
++                <label>Scan Time (ms) <input type="number" class="val-input" id="val-scan" oninput="syncFromInput('scan')"></label>
++                <input type="range" id="inp-scan" min="2" max="20" oninput="syncFromSlider('scan')">
++            </div>
+             <div class="input-row">
+                 <label>Flash Color <input type="color" id="inp-color" oninput="updateCurrentPad()"></label>
+             </div>
+@@ -220,6 +224,21 @@
+         <div class="input-row">
+             <label>MIDI Channel <input type="number" id="globalChannel" min="1" max="16" oninput="updateGlobal()"></label>
+         </div>
++        <div class="input-row" style="flex-direction: column; align-items: flex-start;">
++            <label>Stereo pads (head = odd input, rim = even input)</label>
++            <div id="pairBoxes" style="display:flex; gap:12px; flex-wrap:wrap; margin-top:8px;">
++                <label style="width:auto"><input type="checkbox" class="pair-chk" onchange="updateGlobal()"> 1+2</label>
++                <label style="width:auto"><input type="checkbox" class="pair-chk" onchange="updateGlobal()"> 3+4</label>
++                <label style="width:auto"><input type="checkbox" class="pair-chk" onchange="updateGlobal()"> 5+6</label>
++                <label style="width:auto"><input type="checkbox" class="pair-chk" onchange="updateGlobal()"> 7+8</label>
++                <label style="width:auto"><input type="checkbox" class="pair-chk" onchange="updateGlobal()"> 9+10</label>
++            </div>
++        </div>
++        <div class="input-row" style="flex-direction: column; align-items: flex-start;">
++            <label>Crosstalk Rejection (%) <input type="number" class="val-input" id="val-xtalk" value="50" min="0" max="100" oninput="syncGlobalXtalk('val')"></label>
++            <input type="range" id="inp-xtalk" value="50" min="0" max="100" oninput="syncGlobalXtalk('inp')">
++            <span style="font-size:0.7rem; color:var(--muted);">In a stereo pair, the quieter zone only fires if it reaches this % of the louder one. Raise if head hits trigger the rim; lower if real rim hits get dropped.</span>
++        </div>
+         <button class="btn-reset" onclick="resetToDefaults()">Reset All Inputs to GM Defaults</button>
+     </div>
+ 
+@@ -244,7 +263,7 @@
+     ];
+ 
+     const pads = Array.from({length: 10}, (_, i) => ({ 
+-        enabled: i < 2 ? 1 : 0, note: 36+i, threshold: 300, mask: 80, r: 255, g: 0, b: 0 
++        enabled: i < 2 ? 1 : 0, note: 36+i, threshold: 300, mask: 80, scan: 5, r: 255, g: 0, b: 0 
+     }));
+ 
+     async function setupMIDI() {
+@@ -303,13 +322,28 @@
+             for (let i=0; i<10; i++) {
+                 pads[i].enabled = d[pos++]; pads[i].note = d[pos++]; 
+                 pads[i].threshold = comb(); pads[i].mask = comb();
+-                pos++; pads[i].r = comb(); pads[i].g = comb(); pads[i].b = comb();
++                pads[i].scan = d[pos++]; pads[i].r = comb(); pads[i].g = comb(); pads[i].b = comb();
+                 document.querySelectorAll('.pad-btn')[i].classList.toggle('disabled', pads[i].enabled == 0);
+             }
++            if (d[pos] !== 0xF7) {
++                const xt = d[pos++], mask = d[pos++];
++                setXtalk(xt);
++                document.querySelectorAll('.pair-chk').forEach((c, n) => c.checked = !!(mask & (1 << n)));
++            }
+             if (selectedPadIndex !== null) selectPad(selectedPadIndex);
+         }
+     }
+ 
++    function setXtalk(v) {
++        document.getElementById('inp-xtalk').value = v;
++        document.getElementById('val-xtalk').value = v;
++    }
++    function syncGlobalXtalk(src) {
++        const other = src === 'val' ? 'inp' : 'val';
++        document.getElementById(other + '-xtalk').value = document.getElementById(src + '-xtalk').value;
++        updateGlobal();
++    }
++
+     function selectPad(i) {
+         selectedPadIndex = i;
+         document.querySelectorAll('.pad-btn').forEach((b, idx) => b.classList.toggle('active', idx === i));
+@@ -322,6 +356,8 @@
+         document.getElementById('val-thresh').value = p.threshold;
+         document.getElementById('inp-mask').value = p.mask;
+         document.getElementById('val-mask').value = p.mask;
++        document.getElementById('inp-scan').value = p.scan || 5;
++        document.getElementById('val-scan').value = p.scan || 5;
+         document.getElementById('inp-color').value = rgbToHex(p.r, p.g, p.b);
+     }
+ 
+@@ -342,6 +378,7 @@
+         p.note = parseInt(document.getElementById('inp-note').value);
+         p.threshold = parseInt(document.getElementById('inp-thresh').value);
+         p.mask = parseInt(document.getElementById('inp-mask').value);
++        p.scan = parseInt(document.getElementById('inp-scan').value);
+         const hex = document.getElementById('inp-color').value;
+         p.r = parseInt(hex.slice(1,3), 16); p.g = parseInt(hex.slice(3,5), 16); p.b = parseInt(hex.slice(5,7), 16);
+         document.querySelectorAll('.pad-btn')[selectedPadIndex].classList.toggle('disabled', p.enabled == 0);
+@@ -351,7 +388,7 @@
+     function sendPadUpdate(i) {
+         if (!midiOut || isDemoMode) return;
+         const p = pads[i]; const split = (v) => [(v >> 7) & 0x7F, v & 0x7F];
+-        midiOut.send([0xF0, 0x7D, 0x01, i, p.enabled, p.note&0x7F, ...split(p.threshold), ...split(p.mask), 5, ...split(p.r), ...split(p.g), ...split(p.b), 0xF7]);
++        midiOut.send([0xF0, 0x7D, 0x01, i, p.enabled, p.note&0x7F, ...split(p.threshold), ...split(p.mask), (p.scan || 5) & 0x7F, ...split(p.r), ...split(p.g), ...split(p.b), 0xF7]);
+     }
+ 
+     function updateGlobal() {
+@@ -359,7 +396,10 @@
+         const chan = parseInt(document.getElementById('globalChannel').value) || 10;
+         const r = parseInt(hex.slice(1,3), 16), g = parseInt(hex.slice(3,5), 16), b = parseInt(hex.slice(5,7), 16);
+         const split = (v) => [(v >> 7) & 0x7F, v & 0x7F];
+-        if (midiOut && !isDemoMode) midiOut.send([0xF0, 0x7D, 0x02, chan, ...split(r), ...split(g), ...split(b), 0xF7]);
++        const xt = Math.min(100, Math.max(0, parseInt(document.getElementById('val-xtalk').value) || 0));
++        let pairMask = 0;
++        document.querySelectorAll('.pair-chk').forEach((c, n) => { if (c.checked) pairMask |= (1 << n); });
++        if (midiOut && !isDemoMode) midiOut.send([0xF0, 0x7D, 0x02, chan, ...split(r), ...split(g), ...split(b), xt, pairMask, 0xF7]);
+         markDirty();
+     }
+ 
+@@ -368,7 +408,7 @@
+         const gmNotes = [36, 38, 42, 46, 39, 45, 47, 50, 48, 37]; 
+         for (let i = 0; i < 10; i++) {
+             pads[i].enabled = i < 2 ? 1 : 0;
+-            pads[i].note = gmNotes[i]; pads[i].threshold = 300; pads[i].mask = 80;
++            pads[i].note = gmNotes[i]; pads[i].threshold = 300; pads[i].mask = 80; pads[i].scan = 5;
+             pads[i].r = (i%2===0)?255:0; pads[i].g = 0; pads[i].b = (i%2===0)?0:255;
+             sendPadUpdate(i);
+             document.querySelectorAll('.pad-btn')[i].classList.toggle('disabled', pads[i].enabled == 0);
+diff --git a/madge-ician.ino b/madge-ician.ino
+index 626c4eb..8273299 100644
+--- a/madge-ician.ino
++++ b/madge-ician.ino
+@@ -6,81 +6,163 @@
+ Adafruit_USBD_MIDI usb_midi;
+ MIDI_CREATE_INSTANCE(Adafruit_USBD_MIDI, usb_midi, MIDI);
+ 
+-unsigned long lastTriggerTime[10];
+-bool padActive[10];
+-int peakValue[10] = {0,0,0,0,0,0,0,0,0,0};
++enum PadState : uint8_t { IDLE, SCAN, MASKED };
++
++struct PadRuntime {
++    PadState state;
++    uint32_t hitStart;     // micros() when this pad's scan window opened
++    int      peak;         // highest reading in the current scan window
++    int      lastPeak;     // peak of the previous hit (drives the dynamic threshold)
++    bool     noteHeld;
++    uint32_t noteOffAt;    // micros()
++};
++
++PadRuntime pad[10];
++int sample[10];
++
++static inline int partnerOf(int i) {
++    if (!(global.pairMask & (1 << (i >> 1)))) return -1;
++    int p = i ^ 1;
++    return inputs[p].enabled ? p : -1;
++}
++
++// Threshold rises right after a hit (proportional to how hard it was) and decays back
++// to the user threshold, so after-ring and head/rim bleed are rejected without needing
++// a huge static threshold that kills soft playing.
++static inline int effectiveThreshold(int i, uint32_t now) {
++    int thr = inputs[i].threshold;
++    uint32_t window = (uint32_t)inputs[i].maskTime * 3000UL;   // 3x mask, in us
++    uint32_t dt = now - pad[i].hitStart;
++    if (pad[i].lastPeak > 0 && window > 0 && dt < window) {
++        int boost = (int)(((int64_t)pad[i].lastPeak * (window - dt)) / (window * 4));  // up to 25% of last peak
++        thr += boost;
++    }
++    return thr;
++}
++
++static void fireNote(int i, int peak, uint32_t now) {
++    int thr = inputs[i].threshold;
++    int span = max(VEL_CEILING - thr, 1);
++    int velocity = 1 + (int)(((int32_t)(peak - thr) * 126L) / span);
++    velocity = constrain(velocity, 1, 127);
++
++    if (pad[i].noteHeld) MIDI.sendNoteOff(inputs[i].note, 0, global.midiChannel);
++    MIDI.sendNoteOn(inputs[i].note, velocity, global.midiChannel);
++    pad[i].noteHeld = true;
++    pad[i].noteOffAt = now + NOTE_GATE_MS * 1000UL;
++    neopixelWrite(RGB_PIN, inputs[i].r, inputs[i].g, inputs[i].b);
++}
++
++static void finishScan(int i, uint32_t now) {
++    pad[i].lastPeak = pad[i].peak;
++    pad[i].state = MASKED;
++}
+ 
+ void setup() {
+     loadAllConfigs();
+-    
++
++    analogReadResolution(12);
++    analogSetAttenuation(ADC_11db);
+     // S3 Analog Pins: Adjust these if your PCB uses non-sequential pins
+-    for (int i = 0; i < 10; i++) {
+-        pinMode(i + 1, INPUT); 
+-    }
++    for (int i = 0; i < 10; i++) pinMode(i + 1, INPUT);
+ 
+     TinyUSBDevice.setManufacturerDescriptor(MANUF_NAME);
+     TinyUSBDevice.setProductDescriptor(DEVICE_NAME);
+ 
+-    // Link the SysEx handler defined in your storage/config file
+     MIDI.setHandleSystemExclusive(handleSysEx);
+-    
+-    // Web Console Fetch Request
+     MIDI.setHandleNoteOn([](byte channel, byte note, byte velocity) {
+         if (note == CC_FETCH) sendFullStateToWeb();
+     });
+-
+     MIDI.begin(MIDI_CHANNEL_OMNI);
+-    
+-    // Set initial LED state
++
+     neopixelWrite(RGB_PIN, global.idleR, global.idleG, global.idleB);
+ }
+ 
+ void loop() {
+     MIDI.read();
+-    unsigned long now = millis();
+ 
++    // --- 1. Sample every enabled input. Pads that are mid-scan get two reads so the
++    //        peak of the (very short) piezo spike is less likely to fall between samples.
++    for (int i = 0; i < 10; i++) {
++        if (!inputs[i].enabled) { sample[i] = 0; continue; }
++        int v = analogRead(i + 1);
++        if (pad[i].state == SCAN) v = max(v, (int)analogRead(i + 1));
++        sample[i] = v;
++    }
++    uint32_t now = micros();
++
++    // --- 2. Per-pad state machine
+     for (int i = 0; i < 10; i++) {
+         if (!inputs[i].enabled) {
+-            if (padActive[i]) {
+-                MIDI.sendNoteOff(inputs[i].note, 0, global.midiChannel);
+-                padActive[i] = false;
+-            }
+-            continue; 
++            if (pad[i].noteHeld) { MIDI.sendNoteOff(inputs[i].note, 0, global.midiChannel); pad[i].noteHeld = false; }
++            pad[i].state = IDLE;
++            continue;
+         }
+ 
+-        int val = analogRead(i + 1); 
++        int val = sample[i];
++        int partner = partnerOf(i);
+ 
+-        // 1. Check for a new hit
+-        if (val > inputs[i].threshold && !padActive[i] && (now - lastTriggerTime[i] > inputs[i].maskTime)) {
+-            padActive[i] = true;
+-            lastTriggerTime[i] = now;
+-            peakValue[i] = val; // Start tracking the peak
+-        } 
++        switch (pad[i].state) {
++        case IDLE:
++            if (val > effectiveThreshold(i, now)) {
++                pad[i].state = SCAN;
++                pad[i].hitStart = now;
++                pad[i].peak = val;
++                // Open the partner's window too so both zones are judged over the same
++                // interval, even if the partner is still below its own threshold.
++                if (partner >= 0 && pad[partner].state == IDLE) {
++                    pad[partner].state = SCAN;
++                    pad[partner].hitStart = now;
++                    pad[partner].peak = sample[partner];
++                }
++            }
++            break;
++
++        case SCAN: {
++            if (val > pad[i].peak) pad[i].peak = val;
++            int scanMs = max((int)inputs[i].scanTime, MIN_SCAN_MS);
++            if (partner >= 0) scanMs = max(scanMs, 6);   // rim/head bleed peaks a little later
++            if ((uint32_t)(now - pad[i].hitStart) < (uint32_t)scanMs * 1000UL) break;
++
++            // Window closed. For a stereo pair, resolve both zones together (lower index does it).
++            if (partner >= 0 && pad[partner].state == SCAN) {
++                if (i > partner) break;                  // partner resolves us when it closes
++                int a = i, b = partner;
++                int pa = pad[a].peak, pb = pad[b].peak;
++                int win = (pa >= pb) ? a : b, lose = (win == a) ? b : a;
++                int pw = pad[win].peak, pl = pad[lose].peak;
+ 
+-        // 2. While "scanning", keep track of the highest value found
+-        if (padActive[i] && (now - lastTriggerTime[i] <= inputs[i].scanTime)) {
+-            if (val > peakValue[i]) peakValue[i] = val;
++                if (pw > inputs[win].threshold) fireNote(win, pw, now);
++                if (pl > inputs[lose].threshold && (int32_t)pl * 100 >= (int32_t)pw * global.crosstalk) {
++                    fireNote(lose, pl, now);
++                } else {
++                    // Bleed: remember it as if the loser had been hit that hard so it stays quiet
++                    pad[lose].peak = max(pl, (int)((int32_t)pw * global.crosstalk / 100));
++                }
++                finishScan(a, now); finishScan(b, now);
++                pad[a].hitStart = pad[b].hitStart = pad[i].hitStart;
++            } else {
++                if (pad[i].peak > inputs[i].threshold) fireNote(i, pad[i].peak, now);
++                finishScan(i, now);
++            }
++            break;
+         }
+ 
+-        // 3. Scan time is over: Send the Note On with the calculated velocity
+-        if (padActive[i] && (now - lastTriggerTime[i] > inputs[i].scanTime) && peakValue[i] > 0) {
+-            
+-            // Map the analog peak to 1-127 MIDI range
+-            // We map from [threshold] to [1023] so that the lightest touch is 1
+-            int velocity = map(peakValue[i], inputs[i].threshold, 1023, 1, 127);
+-            velocity = constrain(velocity, 1, 127);
+-
+-            MIDI.sendNoteOn(inputs[i].note, velocity, global.midiChannel);
+-            neopixelWrite(RGB_PIN, inputs[i].r, inputs[i].g, inputs[i].b);
+-            
+-            peakValue[i] = 0; // Reset peak so we don't trigger again until next hit
++        case MASKED: {
++            uint32_t dt = now - pad[i].hitStart;
++            bool maskDone = dt >= (uint32_t)inputs[i].maskTime * 1000UL;
++            // Re-arm once the mask has elapsed AND the signal has settled below threshold
++            // (or after a hard timeout so a DC-offset pad can't lock up forever).
++            if ((maskDone && val <= inputs[i].threshold) || dt > 2000000UL) pad[i].state = IDLE;
++            break;
++        }
+         }
+ 
+-        // 4. Release logic: Turn off LED and Note after a set duration
+-        if (padActive[i] && (now - lastTriggerTime[i] > (inputs[i].scanTime + 100))) {
++        // --- 3. Non-blocking note off / LED restore
++        if (pad[i].noteHeld && (int32_t)(now - pad[i].noteOffAt) >= 0) {
+             MIDI.sendNoteOff(inputs[i].note, 0, global.midiChannel);
++            pad[i].noteHeld = false;
+             neopixelWrite(RGB_PIN, global.idleR, global.idleG, global.idleB);
+-            padActive[i] = false;
+         }
+     }
+-}
+\ No newline at end of file
++}
+diff --git a/storage.cpp b/storage.cpp
+index 61f4151..fe94f94 100644
+--- a/storage.cpp
++++ b/storage.cpp
+@@ -8,7 +8,7 @@ extern Adafruit_USBD_MIDI usb_midi;
+ extern MIDI_NAMESPACE::MidiInterface<Adafruit_USBD_MIDI> MIDI;
+ Preferences prefs;
+ 
+-GlobalConfig global = {1, 50, 50, 50}; 
++GlobalConfig global = {1, 50, 50, 50, 50, 0}; 
+ InputConfig inputs[10] = {
+   {true, 60, 250, 80, 5, 255, 0, 0},   {true, 62, 250, 80, 5, 0, 255, 0},
+   {false, 64, 250, 80, 5, 0, 0, 255},   {false, 65, 250, 80, 5, 255, 255, 0},
+@@ -27,7 +27,10 @@ void saveAllConfigs() {
+ void loadAllConfigs() {
+     prefs.begin(PREFS_NAME, true);
+     if (prefs.isKey("global")) {
+-        prefs.getBytes("global", &global, sizeof(GlobalConfig));
++        // Older firmware stored a shorter struct; copy what is there, keep defaults for the rest
++        size_t len = prefs.getBytesLength("global");
++        if (len > sizeof(GlobalConfig)) len = sizeof(GlobalConfig);
++        prefs.getBytes("global", &global, len);
+         prefs.getBytes("inputs", &inputs, sizeof(inputs));
+     }
+     prefs.end();
+@@ -62,6 +65,9 @@ void sendFullStateToWeb() {
+         split(inputs[i].b);
+     }
+ 
++    dump[pos++] = global.crosstalk & 0x7F;
++    dump[pos++] = global.pairMask & 0x7F;
++
+     dump[pos++] = 0xF7; 
+     usb_midi.write(dump, pos);
+ }
+@@ -87,6 +93,10 @@ void handleSysEx(byte* array, unsigned size) {
+         global.idleR = (array[4] << 7) | array[5];
+         global.idleG = (array[6] << 7) | array[7];
+         global.idleB = (array[8] << 7) | array[9];
++        if (size >= 13) {  // newer console also sends crosstalk + stereo pair mask
++            global.crosstalk = array[10];
++            global.pairMask = array[11];
++        }
+         neopixelWrite(RGB_PIN, global.idleR, global.idleG, global.idleB);
+     } else if (type == 0x03) { // Save
+         saveAllConfigs();

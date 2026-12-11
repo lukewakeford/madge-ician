@@ -253,7 +253,7 @@
             <div class="input-row">
                 <label>MIDI Channel <input type="number" id="globalChannel" min="1" max="16" oninput="updateGlobal()"></label>
             </div>
-            <button class="btn-reset" style="margin-top: 0;" onclick="resetToDefaults()">Reset All Inputs to Defaults</button>
+            <button class="btn-reset" style="margin-top: 0;" onclick="resetToDefaults()">Reset All Inputs to Factory Defaults</button>
         </div>
 
         <div class="section" style="grid-area: monitor;">
@@ -286,9 +286,14 @@
         { name: "Cowbell (G#2)", note: 56 }, { name: "Clave (D#2)", note: 51 }
     ];
 
-    const pads = Array.from({length: 10}, (_, i) => ({ 
-        enabled: i < 2 ? 1 : 0, note: 36+i, threshold: 300, mask: 80, scan: 5, r: 255, g: 0, b: 0 
-    }));
+    // Mirrors the firmware's built-in defaults (storage.cpp)
+    const FACTORY_RIM_NOTE_R = 63;
+    const FACTORY = [
+        [1, 60, 255, 0, 0], [1, 62, 0, 255, 0], [0, 64, 0, 0, 255], [0, 65, 255, 255, 0], [0, 67, 0, 255, 255],
+        [0, 69, 255, 0, 255], [0, 71, 255, 255, 255], [0, 72, 255, 128, 0], [0, 74, 128, 0, 255], [0, 76, 0, 128, 255]
+    ].map(([enabled, note, r, g, b]) => ({ enabled, note, threshold: 250, mask: 80, scan: 5, r, g, b }));
+
+    const pads = FACTORY.map(f => ({ ...f }));
 
     async function setupMIDI() {
         if (!navigator.requestMIDIAccess) return;
@@ -426,16 +431,13 @@
     }
 
     function resetToDefaults() {
-        if (!confirm("Reset all inputs to their default notes and settings?")) return;
-        const gmNotes = [36, 38, 42, 46, 39, 45, 47, 50, 48, 37]; 
+        if (!confirm("Reset all inputs to their factory settings?")) return;
         for (let i = 0; i < 10; i++) {
-            pads[i].enabled = i < 2 ? 1 : 0;
-            pads[i].note = gmNotes[i]; pads[i].threshold = 300; pads[i].mask = 80; pads[i].scan = 5;
-            pads[i].r = (i%2===0)?255:0; pads[i].g = 0; pads[i].b = (i%2===0)?0:255;
+            pads[i] = { ...FACTORY[i] };
             sendPadUpdate(i);
             document.querySelectorAll('.pad-btn')[i].classList.toggle('disabled', pads[i].enabled == 0);
         }
-        document.getElementById('rimNoteR').value = 37;
+        document.getElementById('rimNoteR').value = FACTORY_RIM_NOTE_R;
         updateGlobal();
         if (selectedPadIndex !== null) selectPad(selectedPadIndex);
         markDirty();

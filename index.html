@@ -181,7 +181,7 @@
             </div>
             
             <div class="input-row">
-                <label>MIDI Note 
+                <label><span id="noteLabel">MIDI Note</span> 
                     <div class="note-input-wrapper">
                         <input type="number" id="inp-note" min="0" max="127" oninput="updateCurrentPad()">
                         <button class="btn-browse" onclick="openNoteModal()" title="Browse Drum Presets">
@@ -190,15 +190,15 @@
                     </div>
                 </label>
             </div>
-            <div class="input-row" style="flex-direction: column; align-items: flex-start;">
+            <div class="input-row" id="threshRow" style="flex-direction: column; align-items: flex-start;">
                 <label>Threshold <input type="number" class="val-input" id="val-thresh" oninput="syncFromInput('thresh')"></label>
                 <input type="range" id="inp-thresh" min="0" max="2000" oninput="syncFromSlider('thresh')">
             </div>
-            <div class="input-row" style="flex-direction: column; align-items: flex-start;">
+            <div class="input-row" id="maskRow" style="flex-direction: column; align-items: flex-start;">
                 <label>Mask Time (ms) <input type="number" class="val-input" id="val-mask" oninput="syncFromInput('mask')"></label>
                 <input type="range" id="inp-mask" min="0" max="500" oninput="syncFromSlider('mask')">
             </div>
-            <div class="input-row" style="flex-direction: column; align-items: flex-start;">
+            <div class="input-row" id="scanRow" style="flex-direction: column; align-items: flex-start;">
                 <label>Scan Time (ms) <input type="number" class="val-input" id="val-scan" oninput="syncFromInput('scan')"></label>
                 <input type="range" id="inp-scan" min="2" max="20" oninput="syncFromSlider('scan')">
             </div>
@@ -233,6 +233,11 @@
                 <label style="width:auto"><input type="checkbox" class="pair-chk" onchange="updateGlobal()"> 7+8</label>
                 <label style="width:auto"><input type="checkbox" class="pair-chk" onchange="updateGlobal()"> 9+10</label>
             </div>
+        </div>
+        <div class="input-row" style="flex-direction: column; align-items: flex-start;">
+            <label style="width:auto"><input type="checkbox" id="rimSwitch" onchange="updateGlobal(); applyRimUI()"> Inputs 1+2: head piezo + rim switches (e.g. Yamaha TP65S)</label>
+            <span style="font-size:0.7rem; color:var(--muted);">Input 1 is the head. Input 2 reads the rim switches: its note is the left switch, and the note below is the right switch. Needs a stereo cable.</span>
+            <label style="margin-top:8px">Right rim switch note <input type="number" id="rimNoteR" min="0" max="127" value="63" oninput="updateGlobal()"></label>
         </div>
         <div class="input-row" style="flex-direction: column; align-items: flex-start;">
             <label>Crosstalk Rejection (%) <input type="number" class="val-input" id="val-xtalk" value="50" min="0" max="100" oninput="syncGlobalXtalk('val')"></label>
@@ -329,6 +334,10 @@
                 const xt = d[pos++], mask = d[pos++];
                 setXtalk(xt);
                 document.querySelectorAll('.pair-chk').forEach((c, n) => c.checked = !!(mask & (1 << n)));
+                if (d[pos] !== 0xF7) {
+                    document.getElementById('rimSwitch').checked = !!d[pos++];
+                    document.getElementById('rimNoteR').value = d[pos++];
+                }
             }
             if (selectedPadIndex !== null) selectPad(selectedPadIndex);
         }
@@ -359,6 +368,13 @@
         document.getElementById('inp-scan').value = p.scan || 5;
         document.getElementById('val-scan').value = p.scan || 5;
         document.getElementById('inp-color').value = rgbToHex(p.r, p.g, p.b);
+        applyRimUI();
+    }
+
+    function applyRimUI() {
+        const rimIn = selectedPadIndex === 1 && document.getElementById('rimSwitch').checked;
+        document.getElementById('noteLabel').innerText = rimIn ? 'Left Rim Switch Note' : 'MIDI Note';
+        ['threshRow', 'maskRow', 'scanRow'].forEach(id => document.getElementById(id).style.display = rimIn ? 'none' : '');
     }
 
     function syncFromSlider(type) {
@@ -399,7 +415,9 @@
         const xt = Math.min(100, Math.max(0, parseInt(document.getElementById('val-xtalk').value) || 0));
         let pairMask = 0;
         document.querySelectorAll('.pair-chk').forEach((c, n) => { if (c.checked) pairMask |= (1 << n); });
-        if (midiOut && !isDemoMode) midiOut.send([0xF0, 0x7D, 0x02, chan, ...split(r), ...split(g), ...split(b), xt, pairMask, 0xF7]);
+        const rimSwitch = document.getElementById('rimSwitch').checked ? 1 : 0;
+        const rimNoteR = Math.min(127, Math.max(0, parseInt(document.getElementById('rimNoteR').value) || 0));
+        if (midiOut && !isDemoMode) midiOut.send([0xF0, 0x7D, 0x02, chan, ...split(r), ...split(g), ...split(b), xt, pairMask, rimSwitch, rimNoteR, 0xF7]);
         markDirty();
     }
 

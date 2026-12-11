@@ -18,6 +18,17 @@
 #define MIN_SCAN_MS    2
 #define NOTE_GATE_MS   50     // How long after Note On before Note Off is sent
 
+// Rim switch (input 2 with pull-up): raw ADC level classes
+#define RIM_LEFT_MAX     400    // below this = left switch (about 0.5k to ground)
+#define RIM_RIGHT_MAX    2600   // below this = right switch (about 10k to ground)
+#define RIM_LOOKBACK_US  40000UL // a switch closure this recent counts for a head hit
+
+// Serial debug (115200). Set DEBUG_LOG to 0 for release builds.
+#define DEBUG_LOG      0
+#define DEBUG_PAD      1      // 0-based input whose raw waveform is captured
+#define DEBUG_TRIG     40     // raw counts that start a waveform capture
+#define DEBUG_SAMPLES  160
+
 // Global Device Settings
 struct GlobalConfig {
   int midiChannel;
@@ -26,6 +37,8 @@ struct GlobalConfig {
   int idleB;
   int crosstalk;   // 0-100: a stereo pair's weaker zone must reach this % of the stronger zone to fire
   int pairMask;    // bit n set = inputs (2n, 2n+1) are the head/rim of one stereo pad
+  int rimSwitch;   // 1 = inputs 1+2 are a head piezo + rim switches (input 2 is read as a DC level)
+  int rimNoteR;    // note for the right-hand rim switch (left uses input 2's note)
 };
 
 // Per-Pad Settings
@@ -43,6 +56,7 @@ void saveAllConfigs();
 void loadAllConfigs();
 void handleSysEx(byte* array, unsigned size);
 void sendFullStateToWeb();
+void applyPinModes();
 
 // External variables (defined in storage.cpp)
 extern InputConfig inputs[10];

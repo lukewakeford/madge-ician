@@ -2,6 +2,7 @@
 #include <Adafruit_TinyUSB.h>
 #include <MIDI.h>
 #include "config.h"
+#include "driver/gpio.h"
 
 Adafruit_USBD_MIDI usb_midi;
 MIDI_CREATE_INSTANCE(Adafruit_USBD_MIDI, usb_midi, MIDI);
@@ -14,13 +15,29 @@ struct PadRuntime {
     int      peak;         // highest reading in the current scan window
     int      lastPeak;     // peak of the previous hit (drives the dynamic threshold)
     bool     noteHeld;
+    uint8_t  curNote;      // note currently sounding (rim switches change it per hit)
     uint32_t noteOffAt;    // micros()
 };
 
 PadRuntime pad[10];
 int sample[10];
 
+// Rim switch state (input 2 read as a DC level with a pull-up)
+static int      ringLevel = 4095;
+static uint8_t  ringPrevCls = 0;
+static uint32_t ringLeftAt = 0, ringRightAt = 0;   // micros() of the last confirmed closure
+
+#if DEBUG_LOG
+static uint16_t dbgMax[10];
+static uint32_t dbgLastReport, dbgLoops;
+static uint16_t dbgVal[DEBUG_SAMPLES], dbgTs[DEBUG_SAMPLES];
+static int dbgN = 0;
+static uint32_t dbgT0;
+static int dbgRingMin = 4095;
+#endif
+
 static inline int partnerOf(int i) {
+    if (global.rimSwitch && i < 2) return -1;
     if (!(global.pairMask & (1 << (i >> 1)))) return -1;
     int p = i ^ 1;
     return inputs[p].enabled ? p : -1;
@@ -46,11 +63,41 @@ static void fireNote(int i, int peak, uint32_t now) {
     int velocity = 1 + (int)(((int32_t)(peak - thr) * 126L) / span);
     velocity = constrain(velocity, 1, 127);
 
-    if (pad[i].noteHeld) MIDI.sendNoteOff(inputs[i].note, 0, global.midiChannel);
-    MIDI.sendNoteOn(inputs[i].note, velocity, global.midiChannel);
+    int note = inputs[i].note;
+    int r = inputs[i].r, g = inputs[i].g, b = inputs[i].b;
+    char zone = 'H';
+    if (i == 0 && global.rimSwitch && inputs[1].enabled) {
+        if (ringLeftAt && (uint32_t)(now - ringLeftAt) < RIM_LOOKBACK_US) zone = 'L';
+        else if (ringRightAt && (uint32_t)(now - ringRightAt) < RIM_LOOKBACK_US) zone = 'R';
+        if (zone != 'H') {
+            note = (zone == 'L') ? inputs[1].note : global.rimNoteR;
+            r = inputs[1].r; g = inputs[1].g; b = inputs[1].b;
+        }
+    }
+
+    if (pad[i].noteHeld) MIDI.sendNoteOff(pad[i].curNote, 0, global.midiChannel);
+    MIDI.sendNoteOn(note, velocity, global.midiChannel);
+    pad[i].curNote = note;
     pad[i].noteHeld = true;
     pad[i].noteOffAt = now + NOTE_GATE_MS * 1000UL;
-    neopixelWrite(RGB_PIN, inputs[i].r, inputs[i].g, inputs[i].b);
+    neopixelWrite(RGB_PIN, r, g, b);
+#if DEBUG_LOG
+    Serial.printf("FIRE pad=%d note=%d zone=%c vel=%d peak=%d thr=%d ring=%d\n", i, note, zone, velocity, peak, thr, ringLevel);
+#endif
+}
+
+static void updateRing(uint32_t now) {
+    static bool pullupSet = false;
+    ringLevel = analogRead(2);
+    // analogRead takes over the pin and drops the pull-up, so re-enable it once the ADC has set the pin up
+    if (!pullupSet) { gpio_pullup_en(GPIO_NUM_2); pullupSet = true; }
+    uint8_t cls = ringLevel < RIM_LEFT_MAX ? 1 : (ringLevel < RIM_RIGHT_MAX ? 2 : 0);
+    // Two consecutive samples in the same class, so a transition glitch isn't mistaken for the right switch
+    if (cls == ringPrevCls) {
+        if (cls == 1) ringLeftAt = now;
+        else if (cls == 2) ringRightAt = now;
+    }
+    ringPrevCls = cls;
 }
 
 static void finishScan(int i, uint32_t now) {
@@ -58,13 +105,21 @@ static void finishScan(int i, uint32_t now) {
     pad[i].state = MASKED;
 }
 
+void applyPinModes() {
+    // S3 Analog Pins: Adjust these if your PCB uses non-sequential pins
+    for (int i = 0; i < 10; i++) pinMode(i + 1, INPUT);
+    if (global.rimSwitch) pinMode(2, INPUT_PULLUP);
+}
+
 void setup() {
+#if DEBUG_LOG
+    Serial.begin(115200);
+#endif
     loadAllConfigs();
 
     analogReadResolution(12);
     analogSetAttenuation(ADC_11db);
-    // S3 Analog Pins: Adjust these if your PCB uses non-sequential pins
-    for (int i = 0; i < 10; i++) pinMode(i + 1, INPUT);
+    applyPinModes();
 
     TinyUSBDevice.setManufacturerDescriptor(MANUF_NAME);
     TinyUSBDevice.setProductDescriptor(DEVICE_NAME);
@@ -84,17 +139,47 @@ void loop() {
     // --- 1. Sample every enabled input. Pads that are mid-scan get two reads so the
     //        peak of the (very short) piezo spike is less likely to fall between samples.
     for (int i = 0; i < 10; i++) {
-        if (!inputs[i].enabled) { sample[i] = 0; continue; }
+        if (!inputs[i].enabled || (i == 1 && global.rimSwitch)) { sample[i] = 0; continue; }
         int v = analogRead(i + 1);
         if (pad[i].state == SCAN) v = max(v, (int)analogRead(i + 1));
         sample[i] = v;
     }
     uint32_t now = micros();
+    if (global.rimSwitch && inputs[1].enabled) updateRing(now);
+
+#if DEBUG_LOG
+    dbgLoops++;
+    for (int i = 0; i < 10; i++) if (sample[i] > dbgMax[i]) dbgMax[i] = sample[i];
+
+    // In rim-switch mode the captured signal is how far the ring has been pulled below 3500
+    int dbgSig = (global.rimSwitch && DEBUG_PAD == 1) ? (ringLevel < 3500 ? 3500 - ringLevel : 0) : sample[DEBUG_PAD];
+    if (ringLevel < dbgRingMin) dbgRingMin = ringLevel;
+    if (dbgN == 0 && dbgSig > DEBUG_TRIG) { dbgT0 = now; dbgN = 1; dbgVal[0] = dbgSig; dbgTs[0] = 0; }
+    else if (dbgN > 0 && dbgN < DEBUG_SAMPLES) { dbgVal[dbgN] = dbgSig; dbgTs[dbgN] = (uint16_t)(now - dbgT0); dbgN++; }
+    if (dbgN >= DEBUG_SAMPLES) {
+        Serial.printf("WAVE pad=%d thr=%d (us:val)\n", DEBUG_PAD, inputs[DEBUG_PAD].threshold);
+        for (int k = 0; k < DEBUG_SAMPLES; k++) Serial.printf("%u:%u ", dbgTs[k], dbgVal[k]);
+        Serial.println("\nEND");
+        dbgN = 0;
+    }
+
+    if (now - dbgLastReport >= 1000000UL) {
+        Serial.printf("[1s] loops=%u pairMask=0x%x xtalk=%d ch=%d rimSwitch=%d rimNoteR=%d ringNow=%d ringMin=%d\n", dbgLoops, global.pairMask, global.crosstalk, global.midiChannel, global.rimSwitch, global.rimNoteR, ringLevel, dbgRingMin);
+        dbgRingMin = 4095;
+        for (int i = 0; i < 10; i++)
+            Serial.printf("  p%d %s note=%d thr=%d mask=%d scan=%d max=%d\n", i, inputs[i].enabled ? "on " : "OFF",
+                          inputs[i].note, inputs[i].threshold, inputs[i].maskTime, inputs[i].scanTime, dbgMax[i]);
+        memset(dbgMax, 0, sizeof(dbgMax));
+        dbgLoops = 0;
+        dbgLastReport = now;
+    }
+#endif
 
     // --- 2. Per-pad state machine
     for (int i = 0; i < 10; i++) {
+        if (i == 1 && global.rimSwitch) { pad[1].state = IDLE; continue; }
         if (!inputs[i].enabled) {
-            if (pad[i].noteHeld) { MIDI.sendNoteOff(inputs[i].note, 0, global.midiChannel); pad[i].noteHeld = false; }
+            if (pad[i].noteHeld) { MIDI.sendNoteOff(pad[i].curNote, 0, global.midiChannel); pad[i].noteHeld = false; }
             pad[i].state = IDLE;
             continue;
         }
@@ -129,6 +214,9 @@ void loop() {
                 if (i > partner) break;                  // partner resolves us when it closes
                 int a = i, b = partner;
                 int pa = pad[a].peak, pb = pad[b].peak;
+#if DEBUG_LOG
+                Serial.printf("PAIR p%d=%d (thr %d)  p%d=%d (thr %d)\n", a, pa, inputs[a].threshold, b, pb, inputs[b].threshold);
+#endif
                 int win = (pa >= pb) ? a : b, lose = (win == a) ? b : a;
                 int pw = pad[win].peak, pl = pad[lose].peak;
 
@@ -138,6 +226,9 @@ void loop() {
                 } else {
                     // Bleed: remember it as if the loser had been hit that hard so it stays quiet
                     pad[lose].peak = max(pl, (int)((int32_t)pw * global.crosstalk / 100));
+#if DEBUG_LOG
+                    Serial.printf("SUPPRESS pad=%d peak=%d (winner pad=%d peak=%d xtalk=%d%% thr=%d)\n", lose, pl, win, pw, global.crosstalk, inputs[lose].threshold);
+#endif
                 }
                 finishScan(a, now); finishScan(b, now);
                 pad[a].hitStart = pad[b].hitStart = pad[i].hitStart;
@@ -160,7 +251,7 @@ void loop() {
 
         // --- 3. Non-blocking note off / LED restore
         if (pad[i].noteHeld && (int32_t)(now - pad[i].noteOffAt) >= 0) {
-            MIDI.sendNoteOff(inputs[i].note, 0, global.midiChannel);
+            MIDI.sendNoteOff(pad[i].curNote, 0, global.midiChannel);
             pad[i].noteHeld = false;
             neopixelWrite(RGB_PIN, global.idleR, global.idleG, global.idleB);
         }

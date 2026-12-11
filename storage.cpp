@@ -8,7 +8,7 @@ extern Adafruit_USBD_MIDI usb_midi;
 extern MIDI_NAMESPACE::MidiInterface<Adafruit_USBD_MIDI> MIDI;
 Preferences prefs;
 
-GlobalConfig global = {1, 50, 50, 50, 50, 0}; 
+GlobalConfig global = {1, 50, 50, 50, 50, 0, 1, 63};
 InputConfig inputs[10] = {
   {true, 60, 250, 80, 5, 255, 0, 0},   {true, 62, 250, 80, 5, 0, 255, 0},
   {false, 64, 250, 80, 5, 0, 0, 255},   {false, 65, 250, 80, 5, 255, 255, 0},
@@ -67,6 +67,8 @@ void sendFullStateToWeb() {
 
     dump[pos++] = global.crosstalk & 0x7F;
     dump[pos++] = global.pairMask & 0x7F;
+    dump[pos++] = global.rimSwitch ? 1 : 0;
+    dump[pos++] = global.rimNoteR & 0x7F;
 
     dump[pos++] = 0xF7; 
     usb_midi.write(dump, pos);
@@ -96,6 +98,11 @@ void handleSysEx(byte* array, unsigned size) {
         if (size >= 13) {  // newer console also sends crosstalk + stereo pair mask
             global.crosstalk = array[10];
             global.pairMask = array[11];
+        }
+        if (size >= 15) {  // rim switch mode + right-switch note
+            global.rimSwitch = array[12] ? 1 : 0;
+            global.rimNoteR = array[13];
+            applyPinModes();
         }
         neopixelWrite(RGB_PIN, global.idleR, global.idleG, global.idleB);
     } else if (type == 0x03) { // Save

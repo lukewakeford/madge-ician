@@ -47,7 +47,7 @@
             background: rgba(15, 15, 15, 0.85); backdrop-filter: blur(12px);
         }
         .topbar h1 { margin: 0; font-size: 1.3rem; }
-        @media (max-width: 520px) { .topbar h1 { font-size: 1rem; } .btn-save { padding: 10px 16px; font-size: 0.85rem; } }
+        @media (max-width: 520px) { .topbar h1 { font-size: 1rem; } .btn-save, .btn-exit-demo { padding: 10px 16px; font-size: 0.85rem; } }
 
         .layout {
             display: grid; gap: 20px; align-items: start;
@@ -165,7 +165,8 @@
         .footer-link { opacity: 0.4; text-decoration: none; font-size: 0.8rem; transition: 0.2s; }
         .footer-link:hover { opacity: 1; }
 
-        #exitDemoBtn { display: none; margin-top: 20px; color: var(--danger); border-color: var(--danger); }
+        .btn-exit-demo { display: none; padding: 12px 24px; border-radius: 14px; border: 1px solid var(--danger); background: none; color: var(--danger); font-weight: 700; font-size: 0.95rem; cursor: pointer; white-space: nowrap; transition: 0.2s; }
+        .btn-exit-demo:hover { background: var(--danger); color: white; }
 
         @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
     </style>
@@ -194,6 +195,7 @@
     <header class="topbar">
         <h1>Madge-ician Console</h1>
         <button id="saveBtn" class="btn-save" onclick="commitToFlash()">Save Settings</button>
+        <button id="exitDemoBtn" class="btn-exit-demo" onclick="exitDemoMode()">Exit Demo</button>
     </header>
 
     <div class="layout">
@@ -264,7 +266,6 @@
     </div>
 
     <div style="text-align: center; display: flex; flex-direction: column; align-items: center; gap: 10px; margin-top: 30px;">
-        <button id="exitDemoBtn" class="btn-reset" style="width: auto; padding: 10px 24px;" onclick="exitDemoMode()">Exit Demo &amp; Return to Connect</button>
         <a href="https://github.com/lukewakeford/madge-ician" target="_blank" class="footer-link" style="display: inline-block; color: var(--text);">GitHub Project &amp; Documentation</a>
     </div>
 </div>
@@ -312,10 +313,7 @@
         isDemoMode = true;
         document.getElementById('connection-blocker').classList.add('hidden');
         document.getElementById('exitDemoBtn').style.display = 'block';
-        const saveBtn = document.getElementById('saveBtn');
-        saveBtn.innerText = "Demo Mode (Read Only)";
-        saveBtn.style.opacity = "0.5";
-        saveBtn.style.cursor = "not-allowed";
+        document.getElementById('saveBtn').style.display = 'none';
         
         // Populate with dummy data for demo
         selectPad(0);

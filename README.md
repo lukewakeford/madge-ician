@@ -4,6 +4,57 @@ A 10-channel interface for connecting drum pads to your computer via USB-MIDI. I
 
 Inputs 1 and 2 are wired to a single stereo jack for a **Yamaha 3-zone pad** (such as the TP65S): a head piezo plus left and right rim switches. Inputs 3 to 10 are mono piezo pads.
 
+<table>
+  <tr>
+    <td align="center"><img src="docs/board-built.jpg" alt="The assembled board" width="200"></td>
+    <td align="center"><img src="docs/pcb-render.jpg" alt="3D render of the PCB" width="260"></td>
+    <td align="center"><a href="docs/demo-pad-hit.mp4"><img src="docs/demo-thumb.jpg" alt="Video: first test of the board" width="140"></a></td>
+  </tr>
+  <tr>
+    <td align="center">The assembled board</td>
+    <td align="center">PCB render</td>
+    <td align="center"><a href="docs/demo-pad-hit.mp4">First test: inputs 1 and 2 only, test jack, before the screw terminals</a></td>
+  </tr>
+</table>
+
+**Jump to:**
+* [How to Use](#-how-to-use)
+* [How the Trigger Engine Works](#-how-the-trigger-engine-works)
+* [Web Console Configuration](#-web-console-configuration)
+* [Hardware & PCB](#-hardware--pcb)
+* [Repository Layout](#-repository-layout)
+* [License](#-license)
+* [Hardware README](hardware/README.md): schematic, BOM, Gerbers and known issues
+* [Firmware README](firmware/README.md): build, flash, debug logging and the SysEx protocol
+
+## 🚀 How to Use
+
+### 1. Connect it
+1. Plug the pads into the screw terminals. Each terminal serves two inputs and is labelled in order along the board edge, for example `1`, `GND`, `2`. The middle position is the shared ground.
+2. For a piezo pad, wire the signal to the input and the other wire to `GND`.
+3. For a **Yamaha 3-zone pad** (such as the TP65S), use a stereo (TRS) cable on terminal 1: the tip is input 1 (head) and the ring is input 2 (rim switches). Inputs 3 to 10 are for mono pads.
+4. Plug the ESP32-S3 into your computer with USB-C. It shows up as a standard USB-MIDI device called **Madge-ician**, so it needs no driver on macOS, Windows or Linux. The LED glows in the idle colour and flashes when a pad is hit.
+
+### 2. Turn on your inputs
+Only inputs 1 and 2 are on from the factory. To use the others:
+1. Open the [web console](https://madge.lukewakeford.co.uk/) in Chrome, Edge or Brave and allow MIDI access when asked.
+2. Pick the input with the number row and switch **Enabled** on.
+3. Hit the pad. The MIDI monitor in the middle shows each note and its velocity. If it triggers too easily or not at all, change the **Threshold** for that input.
+4. Click **Save Settings** (top right) to store everything on the board. Unsaved changes are lost at power off.
+
+### 3. Play sounds
+The board sends ordinary MIDI notes, so any drum sampler or DAW can use it. With a sound-board app such as Sitala:
+1. Open Sitala, or any instrument in your DAW, and choose the **Madge-ician** as its MIDI input.
+2. Make sure its MIDI channel matches the board (channel 1 unless you changed it in the console).
+3. Hit a pad. If the wrong sound plays, change the note for that input in the console to the note your sampler's pad listens for, or use the sampler's MIDI learn.
+
+### About the MIDI messages
+* **Note On and Note Off:** every hit sends one Note On, and a Note Off follows 50 ms later. Drum sounds are one-shots, so the length doesn't matter.
+* **Velocity:** how hard you hit, from 1 to 127, taken from the highest reading during the scan window.
+* **Channel:** 1 by default, set with **MIDI Channel** in the global settings.
+* **Default notes:** the factory notes are not the General MIDI drum map (which starts at note 35 and puts the kick on 36). They are a C major scale going up from middle C, so any melodic instrument plays something sensible while testing: 60 (C4), 62 (D4), 64 (E4), 65 (F4), 67 (G4), 69 (A4), 71 (B4), 72 (C5), 74 (D5), 76 (E5) for inputs 1 to 10. The right rim switch on the 3-zone pad is 63 (D#4). **Reset All Inputs to Factory Defaults** in the console puts all of this back, along with the thresholds.
+* **Remapping for drums:** if your sampler uses the General MIDI layout, set the notes to match it, for example 36 for a kick, 38 for a snare and 42 for a closed hi-hat.
+
 ## 🥁 How the Trigger Engine Works
 1. **High-Speed Sampling:** The ESP32-S3 continuously samples the analog inputs.
 2. **Threshold:** When a piezo voltage exceeds the `Threshold`, a scan window opens. Right after a hit the threshold is raised in proportion to how hard it was and decays back, which rejects after-ring without needing a huge static threshold.

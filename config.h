@@ -5,7 +5,7 @@
 
 // Device Identity
 #define DEVICE_NAME   "Madge-ician"
-#define MANUF_NAME    "console.lukewakeford.co.uk"
+#define MANUF_NAME    "madge.lukewakeford.co.uk"
 #define RGB_PIN       21
 
 // MIDI Constants

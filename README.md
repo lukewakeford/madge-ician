@@ -8,14 +8,14 @@ Inputs 1 and 2 are wired to a single stereo jack for a **Yamaha 3-zone pad** (su
   <tr>
     <td align="center" width="220"><a href="docs/board-built.jpg"><img src="docs/thumb-board.jpg" alt="The assembled board" width="200" height="200"></a></td>
     <td align="center" width="220"><a href="docs/pcb-render.jpg"><img src="docs/thumb-render.jpg" alt="3D render of the PCB" width="200" height="200"></a></td>
-    <td align="center" width="220"><a href="docs/demo-breadboard.mp4"><img src="docs/thumb-breadboard.jpg" alt="Video: breadboard test" width="200" height="200"></a></td>
-    <td align="center" width="220"><a href="docs/demo-pcb-test.mp4"><img src="docs/thumb-pcbtest.jpg" alt="Video: first PCB test" width="200" height="200"></a></td>
+    <td align="center" width="220"><img src="docs/thumb-breadboard.jpg" alt="Breadboard test" width="200" height="200"></td>
+    <td align="center" width="220"><img src="docs/thumb-pcbtest.jpg" alt="First PCB test" width="200" height="200"></td>
   </tr>
   <tr>
     <td align="center" width="220">Assembled board</td>
     <td align="center" width="220">PCB render</td>
-    <td align="center" width="220"><a href="docs/demo-breadboard.mp4">Breadboard test</a></td>
-    <td align="center" width="220"><a href="docs/demo-pcb-test.mp4">PCB test</a></td>
+    <td align="center" width="220">Breadboard test</td>
+    <td align="center" width="220">PCB test</td>
   </tr>
 </table>
 

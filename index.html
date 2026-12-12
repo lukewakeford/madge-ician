@@ -488,6 +488,9 @@
     }
     selectPad(0);
     setupMIDI();
+
+    // Cache the console so it opens offline, and pick up new versions in the background
+    if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 </script>
 </body>
 </html>

@@ -59,6 +59,7 @@ Instead of hardcoding settings, you can tune the hardware in real-time via the w
 * **URL:** [madge.lukewakeford.co.uk](https://madge.lukewakeford.co.uk/)
 * **Live Sync:** The console pulls current settings from the ESP32-S3 via SysEx on connection.
 * **Layout:** Pick an input with the number row, then edit it in the left panel. The MIDI monitor is in the middle and global settings (idle glow, MIDI channel, factory reset) are on the right.
+* **Input meters:** Input buttons flash when a note triggers. Expand **Input meters** to see each enabled piezo's recent raw peak (0–4095) and base threshold marker, including signals below the threshold. The threshold may temporarily rise after a hit; masking and crosstalk can also prevent a note. Input 2 shows the rim switch state instead of a piezo meter. Metering requires the matching updated firmware; older boards continue to work but show no meter data.
 * **Persistent Storage:** Changes apply live. Use **Save Settings** (top right) to write them to the ESP32's non-volatile storage (NVS) so they persist after power cycles.
 * **Demo Mode:** Explore the interface without a board connected.
 * **Works offline:** After the first visit the console is cached by a service worker (`sw.js`), so it opens with no internet connection. It checks for a newer version in the background each time, and you get the update the next time you open it.

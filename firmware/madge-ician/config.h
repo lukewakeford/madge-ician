@@ -57,6 +57,7 @@ void loadAllConfigs();
 void handleSysEx(byte* array, unsigned size);
 void sendFullStateToWeb();
 void applyPinModes();
+void setMetering(bool enabled);
 
 // External variables (defined in storage.cpp)
 extern InputConfig inputs[10];

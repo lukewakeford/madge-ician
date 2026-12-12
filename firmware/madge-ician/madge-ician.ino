@@ -22,6 +22,21 @@ struct PadRuntime {
 PadRuntime pad[10];
 int sample[10];
 
+static bool metering = false;
+static uint32_t meterHeartbeat, meterLastReport;
+static uint16_t meterPeaks[10], meterHits;
+static uint8_t meterRingClass;
+
+void setMetering(bool enabled) {
+    if (enabled && !metering) {
+        memset(meterPeaks, 0, sizeof(meterPeaks));
+        meterHits = 0;
+        meterLastReport = millis();
+    }
+    metering = enabled;
+    meterHeartbeat = millis();
+}
+
 // Rim switch state (input 2 read as a DC level with a pull-up)
 static int      ringLevel = 4095;
 static uint8_t  ringPrevCls = 0;
@@ -77,6 +92,10 @@ static void fireNote(int i, int peak, uint32_t now) {
 
     if (pad[i].noteHeld) MIDI.sendNoteOff(pad[i].curNote, 0, global.midiChannel);
     MIDI.sendNoteOn(note, velocity, global.midiChannel);
+    if (metering) {
+        meterHits |= 1U << i;
+        if (zone != 'H') meterHits |= 1U << 1;
+    }
     pad[i].curNote = note;
     pad[i].noteHeld = true;
     pad[i].noteOffAt = now + NOTE_GATE_MS * 1000UL;
@@ -96,6 +115,7 @@ static void updateRing(uint32_t now) {
     uint8_t cls = ringLevel < RIM_LEFT_MAX ? 1 : (ringLevel < RIM_RIGHT_MAX ? 2 : 0);
     // Two consecutive samples in the same class, so a transition glitch isn't mistaken for the right switch
     if (cls == ringPrevCls) {
+        meterRingClass = cls;
         if (cls == 1) ringLeftAt = now;
         else if (cls == 2) ringRightAt = now;
     }
@@ -148,6 +168,15 @@ void loop() {
     }
     uint32_t now = micros();
     if (global.rimSwitch && inputs[1].enabled) updateRing(now);
+
+    if (metering) {
+        uint32_t ms = millis();
+        if ((uint32_t)(ms - meterHeartbeat) >= 5000) {
+            metering = false;
+        } else {
+            for (int i = 0; i < 10; i++) meterPeaks[i] = max((int)meterPeaks[i], sample[i]);
+        }
+    }
 
 #if DEBUG_LOG
     dbgLoops++;
@@ -257,5 +286,23 @@ void loop() {
             pad[i].noteHeld = false;
             neopixelWrite(RGB_PIN, global.idleR, global.idleG, global.idleB);
         }
+    }
+
+    if (metering && (uint32_t)(millis() - meterLastReport) >= 50) {
+        byte report[27];
+        int pos = 0;
+        report[pos++] = 0xF0; report[pos++] = 0x7D; report[pos++] = 0x06;
+        for (int i = 0; i < 10; i++) {
+            report[pos++] = (meterPeaks[i] >> 7) & 0x7F;
+            report[pos++] = meterPeaks[i] & 0x7F;
+            meterPeaks[i] = 0;
+        }
+        report[pos++] = (meterHits >> 7) & 0x7F;
+        report[pos++] = meterHits & 0x7F;
+        report[pos++] = global.rimSwitch && inputs[1].enabled ? meterRingClass : 0;
+        report[pos++] = 0xF7;
+        meterHits = 0;
+        meterLastReport = millis();
+        usb_midi.write(report, pos);
     }
 }

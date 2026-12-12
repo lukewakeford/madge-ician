@@ -118,5 +118,7 @@ void handleSysEx(byte* array, unsigned size) {
         saveAllConfigs();
         neopixelWrite(RGB_PIN, 0, 255, 0); delay(100);
         neopixelWrite(RGB_PIN, global.idleR, global.idleG, global.idleB);
+    } else if (type == 0x05 && size == 5) { // Metering subscription / heartbeat
+        setMetering(array[3] != 0);
     }
 }

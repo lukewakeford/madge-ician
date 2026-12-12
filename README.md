@@ -31,31 +31,14 @@ Inputs 1 and 2 are wired to a single stereo jack for a **Yamaha 3-zone pad** (su
 
 ## 🚀 How to Use
 
-### 1. Connect it
-1. Plug the pads into the screw terminals. Each terminal serves two inputs and is labelled in order along the board edge, for example `1`, `GND`, `2`. The middle position is the shared ground.
-2. For a piezo pad, wire the signal to the input and the other wire to `GND`.
-3. For a **Yamaha 3-zone pad** (such as the TP65S), use a stereo (TRS) cable on terminal 1: the tip is input 1 (head) and the ring is input 2 (rim switches). Inputs 3 to 10 are for mono pads.
-4. Plug the ESP32-S3 into your computer with USB-C. It shows up as a standard USB-MIDI device called **Madge-ician**, so it needs no driver on macOS, Windows or Linux. The LED glows in the idle colour and flashes when a pad is hit.
+1. **Connect.** Wire each pad to a screw terminal (signal and `GND`; each terminal serves two inputs, e.g. `1`, `GND`, `2`). A Yamaha 3-zone pad goes on terminal 1 with a stereo (TRS) cable: tip is input 1, ring is input 2. Plug the board in with USB-C. It shows up as a USB-MIDI device called **Madge-ician**, with no driver needed.
+2. **Enable inputs.** Open the [web console](https://madge.lukewakeford.co.uk/) in Chrome, Edge or Brave, pick an input and switch **Enabled** on (only inputs 1 and 2 start enabled). Hit the pad to see it in the MIDI monitor, adjust the **Threshold** if needed, then click **Save Settings** to keep the changes.
+3. **Play sounds.** In a sampler such as [Sitala](https://decomposer.de/sitala/) or a DAW instrument, choose Madge-ician as the MIDI input and match the channel (1 by default). Hit a pad.
 
-### 2. Turn on your inputs
-Only inputs 1 and 2 are on from the factory. To use the others:
-1. Open the [web console](https://madge.lukewakeford.co.uk/) in Chrome, Edge or Brave and allow MIDI access when asked.
-2. Pick the input with the number row and switch **Enabled** on.
-3. Hit the pad. The MIDI monitor in the middle shows each note and its velocity. If it triggers too easily or not at all, change the **Threshold** for that input.
-4. Click **Save Settings** (top right) to store everything on the board. Unsaved changes are lost at power off.
-
-### 3. Play sounds
-The board sends ordinary MIDI notes, so any drum sampler or DAW can use it. With a sound-board app such as Sitala:
-1. Open Sitala, or any instrument in your DAW, and choose the **Madge-ician** as its MIDI input.
-2. Make sure its MIDI channel matches the board (channel 1 unless you changed it in the console).
-3. Hit a pad. If the wrong sound plays, change the note for that input in the console to the note your sampler's pad listens for, or use the sampler's MIDI learn.
-
-### About the MIDI messages
-* **Note On and Note Off:** every hit sends one Note On, and a Note Off follows 50 ms later. Drum sounds are one-shots, so the length doesn't matter.
-* **Velocity:** how hard you hit, from 1 to 127, taken from the highest reading during the scan window.
-* **Channel:** 1 by default, set with **MIDI Channel** in the global settings.
-* **Default notes:** the factory notes are not the General MIDI drum map (which starts at note 35 and puts the kick on 36). They are a C major scale going up from middle C, so any melodic instrument plays something sensible while testing: 60 (C4), 62 (D4), 64 (E4), 65 (F4), 67 (G4), 69 (A4), 71 (B4), 72 (C5), 74 (D5), 76 (E5) for inputs 1 to 10. The right rim switch on the 3-zone pad is 63 (D#4). **Reset All Inputs to Factory Defaults** in the console puts all of this back, along with the thresholds.
-* **Remapping for drums:** if your sampler uses the General MIDI layout, set the notes to match it, for example 36 for a kick, 38 for a snare and 42 for a closed hi-hat.
+### The MIDI messages
+* Each hit sends a Note On, with velocity 1 to 127 from how hard you hit, and a Note Off 50 ms later.
+* The note for each input is set in the console. The list button next to **MIDI Note** picks from the General MIDI drum map (kick 36, snare 38, closed hat 42, and so on), so a General MIDI kit plays the right sounds.
+* The factory notes are 60, 62, 64, 65, 67, 69, 71, 72, 74 and 76 for inputs 1 to 10, with 63 for the right rim switch. On a General MIDI kit these land on percussion such as bongos and congas, not the kick and snare, so pick the notes you want. **Reset All Inputs to Factory Defaults** restores them.
 
 ## 🥁 How the Trigger Engine Works
 1. **High-Speed Sampling:** The ESP32-S3 continuously samples the analog inputs.

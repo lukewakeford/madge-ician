@@ -130,7 +130,9 @@
             border-radius: 8px; text-align: center; width: 60px;
         }
 
-        .note-input-wrapper { display: flex; align-items: center; gap: 8px; }
+        .note-row { flex-wrap: wrap; gap: 8px; }
+        .note-row > label { width: auto; flex: 1 1 120px; }
+        .note-input-wrapper { display: flex; align-items: center; gap: 8px; margin-left: auto; }
 
         .btn-browse {
             background: #3a3a3c; border: none; color: var(--muted); padding: 8px;
@@ -231,32 +233,32 @@
             </div>
             <p class="hint" id="zoneHint"></p>
 
-            <div class="input-row">
-                <label><span id="noteLabel">MIDI Note</span>
-                    <div class="note-input-wrapper">
-                        <input type="number" id="inp-note" min="0" max="127" oninput="updateCurrentPad()">
-                        <button class="btn-browse" data-target="inp-note" title="Browse Drum Presets"></button>
-                    </div>
-                </label>
+            <div class="input-row note-row">
+                <label id="noteLabel" for="inp-note">MIDI Note and Color</label>
+                <div class="note-input-wrapper">
+                    <input type="number" id="inp-note" min="0" max="127" oninput="updateCurrentPad()">
+                    <button class="btn-browse" data-target="inp-note" title="Browse Drum Presets"></button>
+                    <input type="color" id="inp-color" aria-label="Center flash color" oninput="updateCurrentPad()">
+                </div>
             </div>
             <div id="rimRow" style="display: none;">
                 <div class="input-row"><label>Rim Switches Enabled <input type="checkbox" id="rimEnabled" onchange="updateRim()"></label></div>
-                <div class="input-row"><label>Left Rim Switch Note
+                <div class="input-row note-row">
+                    <label for="rimNoteL">Left Rim Note and Color</label>
                     <div class="note-input-wrapper">
                         <input type="number" id="rimNoteL" min="0" max="127" oninput="updateRim()">
                         <button class="btn-browse" data-target="rimNoteL" title="Browse Drum Presets"></button>
+                        <input type="color" id="rimColorL" aria-label="Left rim flash color" oninput="updateRim()">
                     </div>
-                </label></div>
-                <div class="input-row"><label>Left Rim Flash Color <input type="color" id="rimColorL" oninput="updateRim()"></label></div>
-                <div class="input-row">
-                <label>Right Rim Switch Note
+                </div>
+                <div class="input-row note-row">
+                    <label for="rimNoteR">Right Rim Note and Color</label>
                     <div class="note-input-wrapper">
                         <input type="number" id="rimNoteR" min="0" max="127" value="63" oninput="updateGlobal()">
                         <button class="btn-browse" data-target="rimNoteR" title="Browse Drum Presets"></button>
+                        <input type="color" id="rimColorR" aria-label="Right rim flash color" oninput="updateGlobal()">
                     </div>
-                </label>
                 </div>
-                <div class="input-row"><label>Right Rim Flash Color <input type="color" id="rimColorR" oninput="updateGlobal()"></label></div>
                 <p class="hint" id="rimColorHint"></p>
             </div>
             <div class="input-row" id="threshRow" style="flex-direction: column; align-items: flex-start;">
@@ -270,9 +272,6 @@
             <div class="input-row" id="scanRow" style="flex-direction: column; align-items: flex-start;">
                 <label>Scan Time (ms) <input type="number" class="val-input" id="val-scan" oninput="syncFromInput('scan')"></label>
                 <input type="range" id="inp-scan" min="2" max="20" oninput="syncFromSlider('scan')">
-            </div>
-            <div class="input-row" style="margin-bottom: 0;">
-                <label><span id="colorLabel">Flash Color</span> <input type="color" id="inp-color" oninput="updateCurrentPad()"></label>
             </div>
         </div>
 
@@ -453,8 +452,8 @@
     }
 
     function applyZoneUI(i) {
-        document.getElementById('noteLabel').innerText = i === 0 ? 'Center MIDI Note' : 'MIDI Note';
-        document.getElementById('colorLabel').innerText = i === 0 ? 'Center Flash Color' : 'Flash Color';
+        document.getElementById('noteLabel').innerText = i === 0 ? 'Center MIDI Note and Color' : 'MIDI Note and Color';
+        document.getElementById('inp-color').setAttribute('aria-label', i === 0 ? 'Center flash color' : 'Flash color');
         document.getElementById('rimRow').style.display = i === 0 ? '' : 'none';
         document.getElementById('zoneHint').innerText =
             i === 0 ? 'The center piezo sets the velocity for all three zones. Rim switches use the ring of the stereo jack.' : '';

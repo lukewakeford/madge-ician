@@ -59,14 +59,12 @@
                 grid-template-columns: repeat(2, minmax(0, 1fr));
                 grid-template-areas: "editor monitor" "global monitor";
             }
-            .layout #midi-log { height: 380px; }
         }
         @media (min-width: 1100px) {
             .layout {
                 grid-template-columns: repeat(3, minmax(0, 1fr));
                 grid-template-areas: "editor monitor global";
             }
-            .layout #midi-log { height: 460px; }
         }
 
         .section { 
@@ -100,14 +98,11 @@
         }
 
         .pad-btn.disabled { opacity: 0.2; filter: grayscale(1); }
-        .pad-btn.hit { color: #fff; background: var(--accent); box-shadow: 0 0 18px var(--accent); }
-
-        .meter-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: -8px 0 8px; }
-        .meter-heading button { background: none; border: 0; padding: 0; color: #aaa; cursor: pointer; font: inherit; font-size: 0.85rem; }
         .meter-toggle { display: flex; align-items: center; gap: 6px; font-size: 0.75rem; color: #aaa; }
         .meter-toggle input { width: 18px; height: 18px; }
         .meters { margin-bottom: 22px; }
         .meter-status { margin: 10px 0; color: var(--muted); font-size: 0.75rem; }
+        .meter-status:empty { display: none; }
         .meter-row { display: grid; grid-template-columns: 2rem minmax(0, 1fr) 5rem; gap: 8px; align-items: center; margin: 9px 0; font-size: 0.75rem; color: #aaa; }
         .meter-track { position: relative; height: 12px; background: #3a3a3c; border-radius: 6px; }
         .meter-fill { height: 100%; width: 0; background: var(--accent); border-radius: inherit; }
@@ -219,14 +214,6 @@
     <div class="layout">
         <div class="section" id="editorPanel" style="grid-area: editor;">
             <div class="pad-grid" id="padGrid"></div>
-            <div class="meter-heading">
-                <button type="button" id="meterExpand" aria-expanded="false" aria-controls="meterDetails">▸ Input meters</button>
-                <label class="meter-toggle"><input type="checkbox" id="monitoring" onchange="setMonitoring(this.checked)"> Monitoring</label>
-            </div>
-            <div class="meters" id="meterDetails" hidden>
-                <p class="meter-status" id="meterStatus" role="status">Waiting for hardware.</p>
-                <div id="meterList"></div>
-            </div>
             <div class="section-header">
                 <h2 id="editorTitle" style="color: var(--accent);">Input 1 Settings</h2>
                 <label class="enable-toggle"><span>ENABLED</span><input type="checkbox" id="inp-enabled" onchange="updateCurrentPad()"></label>
@@ -288,6 +275,14 @@
 
         <div class="section" style="grid-area: monitor;">
             <div class="section-header">
+                <h2>Input Meters</h2>
+                <label class="meter-toggle"><input type="checkbox" id="monitoring" onchange="setMonitoring(this.checked)"> Monitoring</label>
+            </div>
+            <div class="meters" id="meterDetails">
+                <p class="meter-status" id="meterStatus" role="status"></p>
+                <div id="meterList"></div>
+            </div>
+            <div class="section-header">
                 <h2>MIDI Monitor</h2>
                 <span onclick="document.getElementById('midi-log').innerHTML=''" style="font-size: 0.7rem; cursor: pointer; color: var(--danger);">CLEAR</span>
             </div>
@@ -304,7 +299,7 @@
     let midiOut = null, midiIn = null, isDirty = false, selectedPadIndex = null, isDemoMode = false;
     let monitoring = false, supportsRightColor = false;
     let lastMeterAt = 0, meterRequestedAt = 0;
-    const meterLevels = Array(10).fill(0), hitTimers = Array(10);
+    const meterLevels = Array(10).fill(0);
     const channelInputs = [0, 2, 3, 4, 5, 6, 7, 8, 9];
     // Sent back unchanged with every global update: the board keeps these for compatibility with older consoles
     let hiddenXtalk = 46, hiddenPairMask = 1, noteTarget = 'inp-note';
@@ -384,13 +379,11 @@
         if (d[0] === 0xF0 && d[1] === 0x7D && d[2] === 0x06) {
             if (!monitoring || document.hidden || isDemoMode || d.length !== 27 || d[26] !== 0xF7) return;
             lastMeterAt = Date.now();
-            const hits = (d[23] << 7) | d[24];
             for (let i = 0; i < 10; i++) {
                 const peak = (d[3 + i * 2] << 7) | d[4 + i * 2];
                 meterLevels[i] = pads[i].enabled ? Math.max(peak, meterLevels[i] * 0.7) : 0;
-                if (i !== 1 && (hits & (1 << i))) flashPad(i);
             }
-            renderMeters(d[25]);
+            renderMeters();
             updateMeterStatus();
             return;
         }
@@ -581,9 +574,7 @@
     }
     function rgbToHex(r, g, b) { return "#" + [r, g, b].map(x => Math.min(255, Math.max(0, x)).toString(16).padStart(2, '0')).join(''); }
 
-    let rimClass = 0;
-    function renderMeters(rim = rimClass) {
-        rimClass = rim;
+    function renderMeters() {
         document.querySelectorAll('.meter-row').forEach((row, index) => {
             const i = channelInputs[index];
             const enabled = !!pads[i].enabled;
@@ -599,19 +590,7 @@
 
     function clearMeters() {
         meterLevels.fill(0);
-        document.querySelectorAll('.pad-btn').forEach((button, index) => {
-            clearTimeout(hitTimers[channelInputs[index]]);
-            button.classList.remove('hit');
-        });
-        renderMeters(0);
-    }
-
-    function flashPad(i) {
-        const button = document.querySelectorAll('.pad-btn')[channelInputs.indexOf(i)];
-        if (!button) return;
-        button.classList.add('hit');
-        clearTimeout(hitTimers[i]);
-        hitTimers[i] = setTimeout(() => button.classList.remove('hit'), 180);
+        renderMeters();
     }
 
     function requestMetering() {
@@ -631,16 +610,15 @@
     }
 
     function updateMeterStatus() {
-        let text;
-        if (!monitoring) text = 'Monitoring is off.';
-        else if (isDemoMode) text = 'Metering is unavailable in demo mode.';
-        else if (!midiOut || !midiIn) text = 'Connect the hardware to see input activity.';
-        else if (document.hidden) text = 'Metering paused.';
-        else if (lastMeterAt && Date.now() - lastMeterAt < 2000) text = 'Live — flashes indicate triggered notes.';
-        else if (meterRequestedAt && Date.now() - meterRequestedAt >= 3000) {
-            text = 'No meter data. Check the connection or update the board firmware.';
-            clearMeters();
-        } else text = 'Waiting for meter data…';
+        let text = '';
+        if (monitoring) {
+            if (isDemoMode) text = 'Metering is unavailable in demo mode.';
+            else if (!midiOut || !midiIn) text = 'Connect the hardware to see input activity.';
+            else if (!document.hidden && (!lastMeterAt || Date.now() - lastMeterAt >= 2000) && meterRequestedAt && Date.now() - meterRequestedAt >= 3000) {
+                text = 'No meter data. Check the connection or update the board firmware.';
+                clearMeters();
+            }
+        }
         document.getElementById('meterStatus').textContent = text;
     }
 
@@ -653,12 +631,6 @@
         row.className = 'meter-row';
         row.innerHTML = `<span>${index + 1}</span><div class="meter-track"><div class="meter-fill"></div><div class="meter-threshold">${index === 0 ? '<span class="meter-threshold-label">Threshold</span>' : ''}</div></div><span class="meter-value"></span>`;
         document.getElementById('meterList').appendChild(row);
-    });
-    document.getElementById('meterExpand').addEventListener('click', event => {
-        const details = document.getElementById('meterDetails');
-        details.hidden = !details.hidden;
-        event.currentTarget.setAttribute('aria-expanded', String(!details.hidden));
-        event.currentTarget.textContent = `${details.hidden ? '▸' : '▾'} Input meters`;
     });
     document.getElementById('rimColorR').value = rgbToHex(FACTORY[1].r, FACTORY[1].g, FACTORY[1].b);
     updateRightColorSupport();

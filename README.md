@@ -1,6 +1,6 @@
 # The Madge-ician
 
-A 10-channel interface for connecting drum pads to your computer via USB-MIDI. It uses an **ESP32-S3** to handle high-speed analog signals and features a web-based console for real-time tuning.
+A USB-MIDI drum pad interface built around an **ESP32-S3**, with ten physical inputs and a web console for real-time configuration.
 
 Inputs 1 and 2 are wired to a single stereo jack for a **Yamaha 3-zone pad** (such as the TP65S): a head piezo plus left and right rim switches. Inputs 3 to 10 are mono piezo pads.
 
@@ -37,12 +37,12 @@ Inputs 1 and 2 are wired to a single stereo jack for a **Yamaha 3-zone pad** (su
 
 ### The MIDI messages
 * Each hit sends a Note On, with velocity 1 to 127 from how hard you hit, and a Note Off 50 ms later.
-* The note for each input is set in the console. The list button next to **MIDI Note** picks from the General MIDI drum map (kick 36, snare 38, closed hat 42, and so on), so a General MIDI kit plays the right sounds.
-* The factory notes are 60, 62 and 63 for the three-zone pad's center, left and right, then 64, 65, 67, 69, 71, 72, 74 and 76 for console inputs 2–9. On a General MIDI kit these land on percussion such as bongos and congas, not the kick and snare, so pick the notes you want. **Reset All Inputs to Factory Defaults** restores them.
+* Configure each input's note in the console. The list button offers General MIDI drum presets, including kick 36, snare 38 and closed hi-hat 42.
+* The factory notes are 60, 62 and 63 for the three-zone pad's center, left and right, then 64, 65, 67, 69, 71, 72, 74 and 76 for console inputs 2–9. Choose notes that match the sounds in your instrument. **Reset All Inputs to Factory Defaults** restores these values.
 
 ## 🥁 How the Trigger Engine Works
 1. **High-Speed Sampling:** The ESP32-S3 continuously samples the analog inputs.
-2. **Threshold:** When a piezo voltage exceeds the `Threshold`, a scan window opens. Right after a hit the threshold is raised in proportion to how hard it was and decays back, which rejects after-ring without needing a huge static threshold.
+2. **Threshold:** When a piezo voltage exceeds the `Threshold`, a scan window opens. After a hit, the threshold temporarily rises in proportion to the peak and decays back to reduce after-ring.
 3. **Peak Detection:** For the length of the `Scan Time` the highest reading is kept, and that peak sets the velocity. Peaks are measured in raw 12-bit ADC counts (0-4095).
 4. **Re-trigger Masking:** After a hit the input is muted for the `Mask Time` and re-arms once the signal has settled below the threshold. This ignores the physical vibration of the pad.
 5. **Note-Off:** Notes are released automatically 50 ms after the Note On.
@@ -50,17 +50,17 @@ Inputs 1 and 2 are wired to a single stereo jack for a **Yamaha 3-zone pad** (su
 ### The 3-zone pad (inputs 1 + 2)
 * **Head:** Input 1 is read as a normal piezo and sets the velocity of every hit.
 * **Rim switches:** Input 2 is the ring of the stereo jack. It is read as a DC level with an internal pull-up: open at rest, about 0.5 kΩ to ground when the left side is squeezed, about 10 kΩ when the right side is.
-* **Notes and colors:** Console input 1 contains separate notes and flash colors for the center and each rim. The rim switches can be enabled or disabled together independently of the center. When upgrading, the right rim starts with the existing shared rim color.
+* **Notes and colors:** Console input 1 contains separate notes and flash colors for the center and each rim. The rim switches can be enabled or disabled together; rim hits require the center input to be enabled.
 * **Needs a stereo (TRS) cable.** A mono cable leaves the rim switches disconnected.
 
 ## 🎛 Web Console Configuration
-Instead of hardcoding settings, you can tune the hardware in real-time via the web.
+Configure inputs, notes, colors and trigger settings in real time through the web console.
 
 ![Web console showing three-zone settings, input meters, MIDI monitor and global settings](docs/web-console.png)
 
 * **URL:** [madge.lukewakeford.co.uk](https://madge.lukewakeford.co.uk/)
 * **Live Sync:** The console pulls current settings from the ESP32-S3 via SysEx on connection.
-* **Layout:** Pick an input with the number row, then edit it in the left panel. Console input 1 combines physical inputs 1 and 2 for the three-zone pad; console inputs 2–9 correspond to physical inputs 3–10. Wiring and saved settings are unchanged. The input meters and MIDI monitor are in the middle and global settings are on the right.
+* **Layout:** Pick an input with the number row, then edit it in the left panel. Console input 1 combines physical inputs 1 and 2 for the three-zone pad; console inputs 2–9 correspond to physical inputs 3–10. The input meters and MIDI monitor are in the middle and global settings are on the right.
 * **Input meters:** Switch on **Monitoring** above the MIDI monitor to see each enabled piezo's recent raw peak (0–4095) and base threshold marker, including signals below the threshold. The three-zone pad uses its center piezo for all zones. Monitoring starts off, pauses while the tab is hidden, and stops when the console closes. The threshold may temporarily rise after a hit; masking and crosstalk can also prevent a note. Metering and separate right rim color require updated firmware.
 * **Persistent Storage:** Changes apply live. Use **Save Settings** (top right) to write them to the ESP32's non-volatile storage (NVS) so they persist after power cycles.
 * **Demo Mode:** Explore the interface without a board connected.
@@ -68,12 +68,13 @@ Instead of hardcoding settings, you can tune the hardware in real-time via the w
 * **Note:** Requires a Chromium-based browser (Chrome, Edge, Brave) for WebMIDI support.
 
 ## 🛠 Hardware & PCB
-The hardware is designed for the voltage spikes generated by piezo-electric sensors.
+The hardware connects piezo-electric drum pads to the ESP32-S3.
 
-* **MCU:** ESP32-S3 (chosen for native USB-MIDI support).
+* **MCU:** ESP32-S3 with native USB-MIDI.
 * **Inputs:** 10 screw terminal inputs for secure wiring. Input *n* is on GPIO *n*.
-* **Protection:** The PCB includes clamping diodes to the supply rails and 1 kΩ series resistors to protect the ESP32 inputs from piezo voltage spikes.
-* **Pulldowns:** Each input has a 1 MΩ resistor to ground (R11-R20 in the schematic). That is fine for a piezo with a built-in shunt (the Yamaha head piezo has about 150 kΩ), but a line with nothing driving it, such as the ring of the stereo jack, picks up mains hum through 1 MΩ. The firmware's internal pull-up on input 2 makes that irrelevant for the rim switches. A second 1 MΩ is soldered across ring and sleeve on the stereo jack of this build from early testing; it isn't needed.
+* **Input circuitry:** Each input has supply-rail clamping diodes, a 1 kΩ series resistor and a 1 MΩ pulldown.
+
+**Hardware notice:** Revision 1's clamp diodes may allow input voltage to exceed the ESP32-S3's absolute maximum. Review the [known hardware issues](hardware/README.md#known-issues-in-revision-1) before building or using the board.
 
 ## 📁 Repository Layout
 * [`firmware/`](firmware/): the ESP32-S3 sketch, build and flash instructions, and the SysEx protocol

@@ -7,7 +7,7 @@ The PCB was designed in EasyEDA around an **ESP32-S3-Zero** module with five 3-p
 *The schematic. The editable project, Gerbers and BOM are listed under Files below.*
 
 ## Circuit per input
-* A clamp diode to GND and another to 3V3, to keep the signal inside 0 V to 3.3 V
+* A clamp diode to GND and another to 3V3; see the revision 1 clamp-voltage issue below
 * A 1 kΩ series resistor between the clamp and the terminal (R1 to R10)
 * A 1 MΩ resistor from the terminal to GND (R11 to R20)
 
@@ -29,7 +29,7 @@ The full export is in [`bom.csv`](bom.csv).
 * **Track to track spacing** is also tight at 0.102 mm. 0.2 mm or more gives more margin.
 * **BOM resistor parts are wrong.** In the export both resistor rows, the 1 kΩ and the 1 MΩ, list the same manufacturer part (a 1 MΩ one) and have no supplier part number. Assign the right part to each row in EasyEDA before ordering from this file.
 * **1N4007 clamps higher than the ESP32 allows.** A 1N4007 starts conducting at roughly 0.6 V, so each input can rise to about 3.9 V before the diode to 3V3 takes over. The ESP32-S3's absolute maximum input is around 3.6 V, so check its datasheet. The 1 kΩ series resistor limits the current, but a Schottky diode, such as a 1N5819 or BAT85, clamps lower and is the safer choice for revision 2.
-* **1 MΩ pulldowns are high for noisy lines.** They are fine for a piezo with a built-in shunt resistor, but an undriven line, such as the ring of a stereo jack, picks up mains hum through them. 100 kΩ to 220 kΩ would be quieter. The firmware's internal pull-up on input 2 makes this irrelevant for the rim switches of a Yamaha 3-zone pad.
+* **1 MΩ pulldowns are high for noisy lines.** They are fine for a piezo with a built-in shunt resistor, but an undriven line, such as the ring of a stereo jack, picks up mains hum through them. 100 kΩ to 220 kΩ would be quieter. The firmware's internal pull-up on input 2 makes this irrelevant for the rim switches of a Yamaha 3-zone pad. A 1 MΩ resistor was also fitted across ring and sleeve on the pictured build during testing; it is not required.
 
 ## Files
 | File | What it is |

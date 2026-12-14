@@ -86,7 +86,11 @@ static void fireNote(int i, int peak, uint32_t now) {
         else if (ringRightAt && (uint32_t)(now - ringRightAt) < RIM_LOOKBACK_US) zone = 'R';
         if (zone != 'H') {
             note = (zone == 'L') ? inputs[1].note : global.rimNoteR;
-            r = inputs[1].r; g = inputs[1].g; b = inputs[1].b;
+            if (zone == 'L') {
+                r = inputs[1].r; g = inputs[1].g; b = inputs[1].b;
+            } else {
+                r = rimRightColor[0]; g = rimRightColor[1]; b = rimRightColor[2];
+            }
         }
     }
 

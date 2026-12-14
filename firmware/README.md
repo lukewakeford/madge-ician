@@ -46,11 +46,12 @@ All messages are `F0 7D <type> ... F7`. Values over 127 are sent as two 7-bit by
 | Type | Direction | Contents |
 |---|---|---|
 | `01` | console to board | Pad update: input index, enabled, note, threshold, mask, scan time, RGB |
-| `02` | console to board | Global update: MIDI channel, idle RGB, crosstalk, pair mask, rim switch flag, right rim note |
+| `02` | console to board | Global update: MIDI channel, idle RGB, crosstalk, pair mask, rim switch flag, right rim note, optional right rim RGB |
 | `03` | console to board | Save all settings to flash |
-| `04` | board to console | Full state dump |
+| `04` | board to console | Full state dump, with right rim RGB appended after the right rim note |
 | `05` | console to board | Meter subscription: `01` enables/refreshes it; `00` disables it |
 | `06` | board to console | Meter report: ten 12-bit peak ADC readings (two 7-bit bytes each), a 10-bit triggered-input mask (two bytes), then rim switch class (`0` open, `1` left, `2` right) |
 
 Sending Note On 127 asks the board for a state dump. Settings are stored in NVS under the namespace `magician-v2`.
 When subscribed, reports contain peaks accumulated over 50 ms, including below-threshold readings from enabled inputs. The rim-switch input has no piezo reading. The trigger mask identifies notes actually fired, independently of MIDI note assignments. The subscription expires after five seconds without a heartbeat so telemetry stops when the console closes.
+Right rim RGB is stored separately from the original settings. On upgrade, if no separate color is saved, it starts with the saved left rim color. Older global updates leave the separate right color unchanged.

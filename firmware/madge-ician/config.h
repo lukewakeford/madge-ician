@@ -62,5 +62,6 @@ void setMetering(bool enabled);
 // External variables (defined in storage.cpp)
 extern InputConfig inputs[10];
 extern GlobalConfig global;
+extern int rimRightColor[3];
 
 #endif

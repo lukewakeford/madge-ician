@@ -86,7 +86,7 @@
             font-size: 0.85rem; text-transform: uppercase; letter-spacing: 1px; color: var(--muted); margin: 0; 
         }
 
-        .pad-grid { display: grid; grid-template-columns: repeat(10, 1fr); gap: 6px; margin-bottom: 22px; }
+        .pad-grid { display: grid; grid-template-columns: repeat(9, 1fr); gap: 6px; margin-bottom: 22px; }
 
         .pad-btn { 
             background: #2c2c2e; border: 2px solid transparent; border-radius: 9px; 
@@ -102,13 +102,18 @@
         .pad-btn.disabled { opacity: 0.2; filter: grayscale(1); }
         .pad-btn.hit { color: #fff; background: var(--accent); box-shadow: 0 0 18px var(--accent); }
 
-        .meters { margin: -8px 0 22px; }
-        .meters summary { color: #aaa; cursor: pointer; font-size: 0.85rem; }
+        .meter-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: -8px 0 8px; }
+        .meter-heading button { background: none; border: 0; padding: 0; color: #aaa; cursor: pointer; font: inherit; font-size: 0.85rem; }
+        .meter-toggle { display: flex; align-items: center; gap: 6px; font-size: 0.75rem; color: #aaa; }
+        .meter-toggle input { width: 18px; height: 18px; }
+        .meters { margin-bottom: 22px; }
         .meter-status { margin: 10px 0; color: var(--muted); font-size: 0.75rem; }
         .meter-row { display: grid; grid-template-columns: 2rem minmax(0, 1fr) 5rem; gap: 8px; align-items: center; margin: 9px 0; font-size: 0.75rem; color: #aaa; }
         .meter-track { position: relative; height: 12px; background: #3a3a3c; border-radius: 6px; }
         .meter-fill { height: 100%; width: 0; background: var(--accent); border-radius: inherit; }
         .meter-threshold { position: absolute; top: -3px; bottom: -3px; width: 2px; background: var(--warning); }
+        .meter-threshold-label { position: absolute; bottom: 18px; left: 50%; transform: translateX(-50%); color: var(--warning); font-size: 0.65rem; }
+        .meter-row:first-child { margin-top: 24px; }
         .meter-value { text-align: right; white-space: nowrap; }
 
         .input-row { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; }
@@ -212,12 +217,14 @@
     <div class="layout">
         <div class="section" id="editorPanel" style="grid-area: editor;">
             <div class="pad-grid" id="padGrid"></div>
-            <details class="meters">
-                <summary>Input meters</summary>
+            <div class="meter-heading">
+                <button type="button" id="meterExpand" aria-expanded="false" aria-controls="meterDetails">▸ Input meters</button>
+                <label class="meter-toggle"><input type="checkbox" id="monitoring" onchange="setMonitoring(this.checked)"> Monitoring</label>
+            </div>
+            <div class="meters" id="meterDetails" hidden>
                 <p class="meter-status" id="meterStatus" role="status">Waiting for hardware.</p>
-                <p class="hint">Recent peak (0–4095); orange marker is the base threshold. Input 2 shows the rim switch, not a piezo level.</p>
                 <div id="meterList"></div>
-            </details>
+            </div>
             <div class="section-header">
                 <h2 id="editorTitle" style="color: var(--accent);">Input 1 Settings</h2>
                 <label class="enable-toggle"><span>ENABLED</span><input type="checkbox" id="inp-enabled" onchange="updateCurrentPad()"></label>
@@ -232,13 +239,25 @@
                     </div>
                 </label>
             </div>
-            <div class="input-row" id="rimRow" style="display: none;">
+            <div id="rimRow" style="display: none;">
+                <div class="input-row"><label>Rim Switches Enabled <input type="checkbox" id="rimEnabled" onchange="updateRim()"></label></div>
+                <div class="input-row"><label>Left Rim Switch Note
+                    <div class="note-input-wrapper">
+                        <input type="number" id="rimNoteL" min="0" max="127" oninput="updateRim()">
+                        <button class="btn-browse" data-target="rimNoteL" title="Browse Drum Presets"></button>
+                    </div>
+                </label></div>
+                <div class="input-row"><label>Left Rim Flash Color <input type="color" id="rimColorL" oninput="updateRim()"></label></div>
+                <div class="input-row">
                 <label>Right Rim Switch Note
                     <div class="note-input-wrapper">
                         <input type="number" id="rimNoteR" min="0" max="127" value="63" oninput="updateGlobal()">
                         <button class="btn-browse" data-target="rimNoteR" title="Browse Drum Presets"></button>
                     </div>
                 </label>
+                </div>
+                <div class="input-row"><label>Right Rim Flash Color <input type="color" id="rimColorR" oninput="updateGlobal()"></label></div>
+                <p class="hint" id="rimColorHint"></p>
             </div>
             <div class="input-row" id="threshRow" style="flex-direction: column; align-items: flex-start;">
                 <label>Threshold <input type="number" class="val-input" id="val-thresh" oninput="syncFromInput('thresh')"></label>
@@ -284,8 +303,10 @@
 
 <script>
     let midiOut = null, midiIn = null, isDirty = false, selectedPadIndex = null, isDemoMode = false;
+    let monitoring = false, supportsRightColor = false;
     let lastMeterAt = 0, meterRequestedAt = 0;
     const meterLevels = Array(10).fill(0), hitTimers = Array(10);
+    const channelInputs = [0, 2, 3, 4, 5, 6, 7, 8, 9];
     // Sent back unchanged with every global update: the board keeps these for compatibility with older consoles
     let hiddenXtalk = 46, hiddenPairMask = 1, noteTarget = 'inp-note';
     const BROWSE_SVG = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="8" y1="6" x2="21" y2="6"></line><line x1="8" y1="12" x2="21" y2="12"></line><line x1="8" y1="18" x2="21" y2="18"></line><line x1="3" y1="6" x2="3.01" y2="6"></line><line x1="3" y1="12" x2="3.01" y2="12"></line><line x1="3" y1="18" x2="3.01" y2="18"></line></svg>';
@@ -322,6 +343,8 @@
             if (midiOut !== nextOut || midiIn !== nextIn) {
                 lastMeterAt = 0;
                 meterRequestedAt = 0;
+                supportsRightColor = false;
+                updateRightColorSupport();
                 clearMeters();
             }
             midiOut = nextOut;
@@ -341,6 +364,8 @@
     function enterDemoMode() {
         if (midiOut && midiIn) midiOut.send([0xF0, 0x7D, 0x05, 0, 0xF7]);
         isDemoMode = true;
+        supportsRightColor = true;
+        updateRightColorSupport();
         clearMeters();
         updateMeterStatus();
         document.getElementById('connection-blocker').classList.add('hidden');
@@ -358,13 +383,13 @@
     function handleIncomingMIDI(msg) {
         const d = msg.data;
         if (d[0] === 0xF0 && d[1] === 0x7D && d[2] === 0x06) {
-            if (d.length !== 27 || d[26] !== 0xF7) return;
+            if (!monitoring || document.hidden || isDemoMode || d.length !== 27 || d[26] !== 0xF7) return;
             lastMeterAt = Date.now();
             const hits = (d[23] << 7) | d[24];
             for (let i = 0; i < 10; i++) {
                 const peak = (d[3 + i * 2] << 7) | d[4 + i * 2];
                 meterLevels[i] = pads[i].enabled ? Math.max(peak, meterLevels[i] * 0.7) : 0;
-                if (hits & (1 << i)) flashPad(i);
+                if (i !== 1 && (hits & (1 << i))) flashPad(i);
             }
             renderMeters(d[25]);
             updateMeterStatus();
@@ -389,8 +414,8 @@
                 pads[i].enabled = d[pos++]; pads[i].note = d[pos++]; 
                 pads[i].threshold = comb(); pads[i].mask = comb();
                 pads[i].scan = d[pos++]; pads[i].r = comb(); pads[i].g = comb(); pads[i].b = comb();
-                document.querySelectorAll('.pad-btn')[i].classList.toggle('disabled', pads[i].enabled == 0);
             }
+            updatePadButtons();
             if (d[pos] !== 0xF7) {
                 hiddenXtalk = d[pos++]; hiddenPairMask = d[pos++];
                 if (d[pos] !== 0xF7) {
@@ -398,6 +423,10 @@
                     document.getElementById('rimNoteR').value = d[pos++];
                 }
             }
+            supportsRightColor = d.length >= pos + 7 && d[pos + 6] === 0xF7;
+            document.getElementById('rimColorR').value = supportsRightColor ?
+                rgbToHex(comb(), comb(), comb()) : rgbToHex(pads[1].r, pads[1].g, pads[1].b);
+            updateRightColorSupport();
             if (selectedPadIndex !== null) selectPad(selectedPadIndex);
             renderMeters();
         }
@@ -405,8 +434,8 @@
 
     function selectPad(i) {
         selectedPadIndex = i;
-        document.querySelectorAll('.pad-btn').forEach((b, idx) => b.classList.toggle('active', idx === i));
-        document.getElementById('editorTitle').innerText = `Input ${i + 1} Settings`;
+        document.querySelectorAll('.pad-btn').forEach((b, idx) => b.classList.toggle('active', channelInputs[idx] === i));
+        document.getElementById('editorTitle').innerText = `Input ${channelInputs.indexOf(i) + 1} Settings`;
         const p = pads[i];
         document.getElementById('inp-enabled').checked = p.enabled === 1;
         document.getElementById('inp-note').value = p.note;
@@ -417,18 +446,18 @@
         document.getElementById('inp-scan').value = p.scan || 5;
         document.getElementById('val-scan').value = p.scan || 5;
         document.getElementById('inp-color').value = rgbToHex(p.r, p.g, p.b);
+        document.getElementById('rimEnabled').checked = !!pads[1].enabled;
+        document.getElementById('rimNoteL').value = pads[1].note;
+        document.getElementById('rimColorL').value = rgbToHex(pads[1].r, pads[1].g, pads[1].b);
         applyZoneUI(i);
     }
 
     function applyZoneUI(i) {
-        const rim = i === 1;
-        document.getElementById('noteLabel').innerText = rim ? 'Left Rim Switch Note' : 'MIDI Note';
-        document.getElementById('colorLabel').innerText = rim ? 'Rim Flash Color' : 'Flash Color';
-        document.getElementById('rimRow').style.display = rim ? '' : 'none';
-        ['threshRow', 'maskRow', 'scanRow'].forEach(id => document.getElementById(id).style.display = rim ? 'none' : '');
+        document.getElementById('noteLabel').innerText = i === 0 ? 'Center MIDI Note' : 'MIDI Note';
+        document.getElementById('colorLabel').innerText = i === 0 ? 'Center Flash Color' : 'Flash Color';
+        document.getElementById('rimRow').style.display = i === 0 ? '' : 'none';
         document.getElementById('zoneHint').innerText =
-            i === 0 ? 'Head zone of the 3-zone pad. A hit with a rim switch closed plays that rim note instead.' :
-            rim ? 'Rim switches of the 3-zone pad, read from the ring of the stereo jack. The threshold, mask and scan times do not apply.' : '';
+            i === 0 ? 'The center piezo sets the velocity for all three zones. Rim switches use the ring of the stereo jack.' : '';
     }
 
     function syncFromSlider(type) {
@@ -451,9 +480,29 @@
         p.scan = parseInt(document.getElementById('inp-scan').value);
         const hex = document.getElementById('inp-color').value;
         p.r = parseInt(hex.slice(1,3), 16); p.g = parseInt(hex.slice(3,5), 16); p.b = parseInt(hex.slice(5,7), 16);
-        document.querySelectorAll('.pad-btn')[selectedPadIndex].classList.toggle('disabled', p.enabled == 0);
+        updatePadButtons();
         renderMeters();
         markDirty(); sendPadUpdate(selectedPadIndex);
+    }
+
+    function updateRim() {
+        const p = pads[1], hex = document.getElementById('rimColorL').value;
+        p.enabled = document.getElementById('rimEnabled').checked ? 1 : 0;
+        p.note = parseInt(document.getElementById('rimNoteL').value);
+        p.r = parseInt(hex.slice(1,3), 16); p.g = parseInt(hex.slice(3,5), 16); p.b = parseInt(hex.slice(5,7), 16);
+        markDirty();
+        sendPadUpdate(1);
+    }
+
+    function updatePadButtons() {
+        document.querySelectorAll('.pad-btn').forEach((button, index) =>
+            button.classList.toggle('disabled', !pads[channelInputs[index]].enabled));
+    }
+
+    function updateRightColorSupport() {
+        document.getElementById('rimColorR').disabled = !supportsRightColor;
+        document.getElementById('rimColorHint').textContent = supportsRightColor ? '' :
+            'Update the board firmware to set a separate right rim color.';
     }
 
     function sendPadUpdate(i) {
@@ -466,7 +515,7 @@
     function updateGlobal() {
         markDirty();
         clearTimeout(globalTimer);
-        globalTimer = setTimeout(sendGlobal, 60);
+        globalTimer = setTimeout(() => { globalTimer = null; sendGlobal(); }, 60);
     }
 
     function sendGlobal() {
@@ -476,7 +525,9 @@
         const r = parseInt(hex.slice(1,3), 16), g = parseInt(hex.slice(3,5), 16), b = parseInt(hex.slice(5,7), 16);
         const split = (v) => [(v >> 7) & 0x7F, v & 0x7F];
         const rimNoteR = Math.min(127, Math.max(0, parseInt(document.getElementById('rimNoteR').value) || 0));
-        if (midiOut && !isDemoMode) midiOut.send([0xF0, 0x7D, 0x02, chan, ...split(r), ...split(g), ...split(b), hiddenXtalk, hiddenPairMask, 1, rimNoteR, 0xF7]);
+        const right = document.getElementById('rimColorR').value;
+        const rightColor = [1, 3, 5].map(i => parseInt(right.slice(i, i + 2), 16));
+        if (midiOut && !isDemoMode) midiOut.send([0xF0, 0x7D, 0x02, chan, ...split(r), ...split(g), ...split(b), hiddenXtalk, hiddenPairMask, 1, rimNoteR, ...rightColor.flatMap(split), 0xF7]);
     }
 
     function resetToDefaults() {
@@ -484,9 +535,10 @@
         for (let i = 0; i < 10; i++) {
             pads[i] = { ...FACTORY[i] };
             sendPadUpdate(i);
-            document.querySelectorAll('.pad-btn')[i].classList.toggle('disabled', pads[i].enabled == 0);
         }
+        updatePadButtons();
         document.getElementById('rimNoteR').value = FACTORY_RIM_NOTE_R;
+        document.getElementById('rimColorR').value = rgbToHex(FACTORY[1].r, FACTORY[1].g, FACTORY[1].b);
         updateGlobal();
         if (selectedPadIndex !== null) selectPad(selectedPadIndex);
         renderMeters();
@@ -503,7 +555,9 @@
             btn.innerHTML = `${item.name} <span>${item.note}</span>`;
             btn.onclick = () => {
                 document.getElementById(noteTarget).value = item.note;
-                if (noteTarget === 'rimNoteR') updateGlobal(); else updateCurrentPad();
+                if (noteTarget === 'rimNoteR') updateGlobal();
+                else if (noteTarget === 'rimNoteL') updateRim();
+                else updateCurrentPad();
                 closeNoteModal();
             };
             grid.appendChild(btn);
@@ -521,6 +575,7 @@
 
     function commitToFlash() { 
         if (!midiOut || !isDirty || isDemoMode) return;
+        if (globalTimer) { clearTimeout(globalTimer); globalTimer = null; sendGlobal(); }
         midiOut.send([0xF0, 0x7D, 0x03, 0xF7]); isDirty = false; 
         const b = document.getElementById('saveBtn'); b.classList.remove('dirty'); b.innerText = "Saved"; 
         setTimeout(() => { b.innerText = "Save Settings"; }, 2000);
@@ -530,42 +585,56 @@
     let rimClass = 0;
     function renderMeters(rim = rimClass) {
         rimClass = rim;
-        document.querySelectorAll('.meter-row').forEach((row, i) => {
-            const rim = i === 1;
+        document.querySelectorAll('.meter-row').forEach((row, index) => {
+            const i = channelInputs[index];
             const enabled = !!pads[i].enabled;
             const level = Math.min(4095, Math.round(meterLevels[i]));
-            row.querySelector('.meter-track').style.visibility = rim ? 'hidden' : 'visible';
             row.querySelector('.meter-fill').style.width = `${level / 4095 * 100}%`;
             const marker = row.querySelector('.meter-threshold');
             marker.style.left = `${Math.min(4095, Math.max(0, pads[i].threshold)) / 4095 * 100}%`;
             marker.title = `Base threshold: ${pads[i].threshold}`;
             row.querySelector('.meter-value').textContent = !enabled ? 'Disabled' :
-                !lastMeterAt || Date.now() - lastMeterAt >= 2000 ? '—' :
-                rim ? (['Open', 'Left', 'Right'][rimClass] || 'Open') : `${level}`;
+                !lastMeterAt || Date.now() - lastMeterAt >= 2000 ? '—' : `${level}`;
         });
     }
 
     function clearMeters() {
         meterLevels.fill(0);
+        document.querySelectorAll('.pad-btn').forEach((button, index) => {
+            clearTimeout(hitTimers[channelInputs[index]]);
+            button.classList.remove('hit');
+        });
         renderMeters(0);
     }
 
     function flashPad(i) {
-        const button = document.querySelectorAll('.pad-btn')[i];
+        const button = document.querySelectorAll('.pad-btn')[channelInputs.indexOf(i)];
+        if (!button) return;
         button.classList.add('hit');
         clearTimeout(hitTimers[i]);
         hitTimers[i] = setTimeout(() => button.classList.remove('hit'), 180);
     }
 
     function requestMetering() {
-        if (!midiOut || !midiIn || isDemoMode || document.hidden) return;
+        if (!monitoring || !midiOut || !midiIn || isDemoMode || document.hidden) return;
         if (!meterRequestedAt) meterRequestedAt = Date.now();
         midiOut.send([0xF0, 0x7D, 0x05, 1, 0xF7]);
     }
 
+    function setMonitoring(enabled) {
+        monitoring = enabled;
+        if (!enabled && midiOut && midiIn && !isDemoMode) midiOut.send([0xF0, 0x7D, 0x05, 0, 0xF7]);
+        lastMeterAt = 0;
+        meterRequestedAt = 0;
+        clearMeters();
+        requestMetering();
+        updateMeterStatus();
+    }
+
     function updateMeterStatus() {
         let text;
-        if (isDemoMode) text = 'Metering is unavailable in demo mode.';
+        if (!monitoring) text = 'Monitoring is off.';
+        else if (isDemoMode) text = 'Metering is unavailable in demo mode.';
         else if (!midiOut || !midiIn) text = 'Connect the hardware to see input activity.';
         else if (document.hidden) text = 'Metering paused.';
         else if (lastMeterAt && Date.now() - lastMeterAt < 2000) text = 'Live — flashes indicate triggered notes.';
@@ -577,21 +646,30 @@
     }
 
     const grid = document.getElementById('padGrid');
-    for (let i = 0; i < 10; i++) {
-        const b = document.createElement('button'); b.className = 'pad-btn'; b.innerText = i + 1;
+    channelInputs.forEach((i, index) => {
+        const b = document.createElement('button'); b.className = 'pad-btn'; b.innerText = index + 1;
         if (pads[i].enabled == 0) b.classList.add('disabled');
         b.onclick = () => selectPad(i); grid.appendChild(b);
         const row = document.createElement('div');
         row.className = 'meter-row';
-        row.innerHTML = `<span> ${i + 1}</span><div class="meter-track"><div class="meter-fill"></div><div class="meter-threshold"></div></div><span class="meter-value"></span>`;
+        row.innerHTML = `<span>${index + 1}</span><div class="meter-track"><div class="meter-fill"></div><div class="meter-threshold">${index === 0 ? '<span class="meter-threshold-label">Threshold</span>' : ''}</div></div><span class="meter-value"></span>`;
         document.getElementById('meterList').appendChild(row);
-    }
+    });
+    document.getElementById('meterExpand').addEventListener('click', event => {
+        const details = document.getElementById('meterDetails');
+        details.hidden = !details.hidden;
+        event.currentTarget.setAttribute('aria-expanded', String(!details.hidden));
+        event.currentTarget.textContent = `${details.hidden ? '▸' : '▾'} Input meters`;
+    });
+    document.getElementById('rimColorR').value = rgbToHex(FACTORY[1].r, FACTORY[1].g, FACTORY[1].b);
+    updateRightColorSupport();
     renderMeters();
     selectPad(0);
+    updateMeterStatus();
     setupMIDI();
     setInterval(() => { requestMetering(); updateMeterStatus(); }, 1000);
     document.addEventListener('visibilitychange', () => {
-        if (document.hidden && midiOut && midiIn && !isDemoMode) midiOut.send([0xF0, 0x7D, 0x05, 0, 0xF7]);
+        if (document.hidden && monitoring && midiOut && midiIn && !isDemoMode) midiOut.send([0xF0, 0x7D, 0x05, 0, 0xF7]);
         lastMeterAt = 0;
         meterRequestedAt = 0;
         clearMeters();

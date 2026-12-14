@@ -32,13 +32,13 @@ Inputs 1 and 2 are wired to a single stereo jack for a **Yamaha 3-zone pad** (su
 ## 🚀 How to Use
 
 1. **Connect.** Wire each pad to a screw terminal (signal and `GND`; each terminal serves two inputs, e.g. `1`, `GND`, `2`). A Yamaha 3-zone pad goes on terminal 1 with a stereo (TRS) cable: tip is input 1, ring is input 2. Plug the board in with USB-C. It shows up as a USB-MIDI device called **Madge-ician**, with no driver needed.
-2. **Enable inputs.** Open the [web console](https://madge.lukewakeford.co.uk/) in Chrome, Edge or Brave, pick an input and switch **Enabled** on (only inputs 1 and 2 start enabled). Hit the pad to see it in the MIDI monitor, adjust the **Threshold** if needed, then click **Save Settings** to keep the changes.
+2. **Enable inputs.** Open the [web console](https://madge.lukewakeford.co.uk/) in Chrome, Edge or Brave, pick an input and switch **Enabled** on (only the three-zone pad starts enabled). Hit the pad to see it in the MIDI monitor, adjust the **Threshold** if needed, then click **Save Settings** to keep the changes.
 3. **Play sounds.** In a sampler such as [Sitala](https://decomposer.de/sitala/) or a DAW instrument, choose Madge-ician as the MIDI input and match the channel (1 by default). Hit a pad.
 
 ### The MIDI messages
 * Each hit sends a Note On, with velocity 1 to 127 from how hard you hit, and a Note Off 50 ms later.
 * The note for each input is set in the console. The list button next to **MIDI Note** picks from the General MIDI drum map (kick 36, snare 38, closed hat 42, and so on), so a General MIDI kit plays the right sounds.
-* The factory notes are 60, 62, 64, 65, 67, 69, 71, 72, 74 and 76 for inputs 1 to 10, with 63 for the right rim switch. On a General MIDI kit these land on percussion such as bongos and congas, not the kick and snare, so pick the notes you want. **Reset All Inputs to Factory Defaults** restores them.
+* The factory notes are 60, 62 and 63 for the three-zone pad's center, left and right, then 64, 65, 67, 69, 71, 72, 74 and 76 for console inputs 2–9. On a General MIDI kit these land on percussion such as bongos and congas, not the kick and snare, so pick the notes you want. **Reset All Inputs to Factory Defaults** restores them.
 
 ## 🥁 How the Trigger Engine Works
 1. **High-Speed Sampling:** The ESP32-S3 continuously samples the analog inputs.
@@ -50,7 +50,7 @@ Inputs 1 and 2 are wired to a single stereo jack for a **Yamaha 3-zone pad** (su
 ### The 3-zone pad (inputs 1 + 2)
 * **Head:** Input 1 is read as a normal piezo and sets the velocity of every hit.
 * **Rim switches:** Input 2 is the ring of the stereo jack. It is read as a DC level with an internal pull-up: open at rest, about 0.5 kΩ to ground when the left side is squeezed, about 10 kΩ when the right side is.
-* **Notes:** A head hit plays input 1's note. If a rim switch is closed during the hit it plays that switch's note instead: input 2's note for the left, and the separate right switch note for the right.
+* **Notes and colors:** Console input 1 contains separate notes and flash colors for the center and each rim. The rim switches can be enabled separately. When upgrading, the right rim starts with the existing shared rim color.
 * **Needs a stereo (TRS) cable.** A mono cable leaves the rim switches disconnected.
 
 ## 🎛 Web Console Configuration
@@ -58,8 +58,8 @@ Instead of hardcoding settings, you can tune the hardware in real-time via the w
 
 * **URL:** [madge.lukewakeford.co.uk](https://madge.lukewakeford.co.uk/)
 * **Live Sync:** The console pulls current settings from the ESP32-S3 via SysEx on connection.
-* **Layout:** Pick an input with the number row, then edit it in the left panel. The MIDI monitor is in the middle and global settings (idle glow, MIDI channel, factory reset) are on the right.
-* **Input meters:** Input buttons flash when a note triggers. Expand **Input meters** to see each enabled piezo's recent raw peak (0–4095) and base threshold marker, including signals below the threshold. The threshold may temporarily rise after a hit; masking and crosstalk can also prevent a note. Input 2 shows the rim switch state instead of a piezo meter. Metering requires the matching updated firmware; older boards continue to work but show no meter data.
+* **Layout:** Pick an input with the number row, then edit it in the left panel. Console input 1 combines physical inputs 1 and 2 for the three-zone pad; console inputs 2–9 correspond to physical inputs 3–10. Wiring and saved settings are unchanged. The MIDI monitor is in the middle and global settings are on the right.
+* **Input meters:** Switch on **Monitoring** to flash input buttons on triggers, and expand **Input meters** to see each enabled piezo's recent raw peak (0–4095) and base threshold marker, including signals below the threshold. The three-zone pad uses its center piezo for all zones. Monitoring starts off, pauses while the tab is hidden, and stops when the console closes. The threshold may temporarily rise after a hit; masking and crosstalk can also prevent a note. Metering and separate right rim color require updated firmware.
 * **Persistent Storage:** Changes apply live. Use **Save Settings** (top right) to write them to the ESP32's non-volatile storage (NVS) so they persist after power cycles.
 * **Demo Mode:** Explore the interface without a board connected.
 * **Works offline:** After the first visit the console is cached by a service worker (`sw.js`), so it opens with no internet connection. It checks for a newer version in the background each time, and you get the update the next time you open it.

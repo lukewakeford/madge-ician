@@ -10,6 +10,7 @@ extern MIDI_NAMESPACE::MidiInterface<Adafruit_USBD_MIDI> MIDI;
 Preferences prefs;
 
 GlobalConfig global = {1, 50, 50, 50, 50, 0, 1, 63};
+int rimRightColor[3] = {0, 255, 0};
 InputConfig inputs[10] = {
   {true, 60, 250, 80, 5, 255, 0, 0},   {true, 62, 250, 80, 5, 0, 255, 0},
   {false, 64, 250, 80, 5, 0, 0, 255},   {false, 65, 250, 80, 5, 255, 255, 0},
@@ -22,6 +23,7 @@ void saveAllConfigs() {
     prefs.begin(PREFS_NAME, false);
     prefs.putBytes("global", &global, sizeof(GlobalConfig));
     prefs.putBytes("inputs", &inputs, sizeof(inputs));
+    prefs.putBytes("rimRightColor", rimRightColor, sizeof(rimRightColor));
     prefs.end();
 }
 
@@ -33,6 +35,13 @@ void loadAllConfigs() {
         if (len > sizeof(GlobalConfig)) len = sizeof(GlobalConfig);
         prefs.getBytes("global", &global, len);
         prefs.getBytes("inputs", &inputs, sizeof(inputs));
+    }
+    if (prefs.getBytesLength("rimRightColor") == sizeof(rimRightColor)) {
+        prefs.getBytes("rimRightColor", rimRightColor, sizeof(rimRightColor));
+    } else {
+        rimRightColor[0] = inputs[1].r;
+        rimRightColor[1] = inputs[1].g;
+        rimRightColor[2] = inputs[1].b;
     }
     prefs.end();
 }
@@ -70,6 +79,7 @@ void sendFullStateToWeb() {
     dump[pos++] = global.pairMask & 0x7F;
     dump[pos++] = global.rimSwitch ? 1 : 0;
     dump[pos++] = global.rimNoteR & 0x7F;
+    for (int color : rimRightColor) split(color);
 
     dump[pos++] = 0xF7; 
     usb_midi.write(dump, pos);
@@ -107,6 +117,10 @@ void handleSysEx(byte* array, unsigned size) {
             global.rimSwitch = array[12] ? 1 : 0;
             global.rimNoteR = array[13] & 0x7F;
             if (!global.rimSwitch) gpio_pullup_dis(GPIO_NUM_2);   // the trigger loop re-asserts it while rim mode is on
+        }
+        if (size >= 21) {
+            for (int i = 0; i < 3; i++)
+                rimRightColor[i] = constrain((int)((array[14 + i * 2] << 7) | array[15 + i * 2]), 0, 255);
         }
 #if DEBUG_LOG
         Serial.printf("SYSEX global size=%u ch=%d idle=%d,%d,%d xtalk=%d pairMask=%d rimSwitch=%d rimNoteR=%d\n",

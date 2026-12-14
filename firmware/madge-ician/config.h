@@ -51,6 +51,17 @@ struct InputConfig {
   int r, g, b;
 };
 
+enum UtilityMode : uint8_t { UTILITY_OFF, CC_FIXED, CC_VELOCITY, CC_TOGGLE, PROGRAM_CHANGE };
+constexpr int UTILITY_ZONES = 11; // physical inputs 0-9, plus right rim at 10
+struct UtilityConfig {
+  uint8_t mode = UTILITY_OFF;
+  uint8_t channel = 0; // 0 follows the global MIDI channel
+  uint8_t number = 0; // CC number or zero-based program
+  uint8_t value = 127;
+  uint8_t alternate = 0;
+  uint8_t noteEnabled = 1;
+};
+
 // Function Prototypes
 void saveAllConfigs();
 void loadAllConfigs();
@@ -58,10 +69,12 @@ void handleSysEx(byte* array, unsigned size);
 void sendFullStateToWeb();
 void applyPinModes();
 void setMetering(bool enabled);
+void resetUtilityToggle(int zone);
 
 // External variables (defined in storage.cpp)
 extern InputConfig inputs[10];
 extern GlobalConfig global;
 extern int rimRightColor[3];
+extern UtilityConfig utilities[UTILITY_ZONES];
 
 #endif

@@ -16,11 +16,33 @@ struct PadRuntime {
     int      lastPeak;     // peak of the previous hit (drives the dynamic threshold)
     bool     noteHeld;
     uint8_t  curNote;      // note currently sounding (rim switches change it per hit)
+    uint8_t  curChannel;
+    bool     flashActive;
     uint32_t noteOffAt;    // micros()
 };
 
 PadRuntime pad[10];
 int sample[10];
+static bool utilityToggle[UTILITY_ZONES];
+
+void resetUtilityToggle(int zone) {
+    utilityToggle[zone] = false;
+}
+
+static void sendUtility(int zone, int velocity) {
+    const auto& u = utilities[zone];
+    int channel = u.channel ? u.channel : global.midiChannel;
+    switch (u.mode) {
+    case CC_FIXED: MIDI.sendControlChange(u.number, u.value, channel); break;
+    case CC_VELOCITY: MIDI.sendControlChange(u.number, velocity, channel); break;
+    case CC_TOGGLE:
+        MIDI.sendControlChange(u.number, utilityToggle[zone] ? u.alternate : u.value, channel);
+        utilityToggle[zone] = !utilityToggle[zone];
+        break;
+    case PROGRAM_CHANGE: MIDI.sendProgramChange(u.number, channel); break;
+    default: break;
+    }
+}
 
 static bool metering = false;
 static uint32_t meterHeartbeat, meterLastReport;
@@ -94,14 +116,20 @@ static void fireNote(int i, int peak, uint32_t now) {
         }
     }
 
-    if (pad[i].noteHeld) MIDI.sendNoteOff(pad[i].curNote, 0, global.midiChannel);
-    MIDI.sendNoteOn(note, velocity, global.midiChannel);
+    int utilityZone = zone == 'L' ? 1 : (zone == 'R' ? 10 : i);
+    if (pad[i].noteHeld) MIDI.sendNoteOff(pad[i].curNote, 0, pad[i].curChannel);
+    pad[i].noteHeld = utilities[utilityZone].noteEnabled;
+    if (pad[i].noteHeld) {
+        MIDI.sendNoteOn(note, velocity, global.midiChannel);
+        pad[i].curNote = note;
+        pad[i].curChannel = global.midiChannel;
+    }
+    sendUtility(utilityZone, velocity);
     if (metering) {
         meterHits |= 1U << i;
         if (zone != 'H') meterHits |= 1U << 1;
     }
-    pad[i].curNote = note;
-    pad[i].noteHeld = true;
+    pad[i].flashActive = true;
     pad[i].noteOffAt = now + NOTE_GATE_MS * 1000UL;
     neopixelWrite(RGB_PIN, r, g, b);
 #if DEBUG_LOG
@@ -214,7 +242,8 @@ void loop() {
     for (int i = 0; i < 10; i++) {
         if (i == 1 && global.rimSwitch) { pad[1].state = IDLE; continue; }
         if (!inputs[i].enabled) {
-            if (pad[i].noteHeld) { MIDI.sendNoteOff(pad[i].curNote, 0, global.midiChannel); pad[i].noteHeld = false; }
+            if (pad[i].noteHeld) { MIDI.sendNoteOff(pad[i].curNote, 0, pad[i].curChannel); pad[i].noteHeld = false; }
+            if (pad[i].flashActive) { neopixelWrite(RGB_PIN, global.idleR, global.idleG, global.idleB); pad[i].flashActive = false; }
             pad[i].state = IDLE;
             continue;
         }
@@ -285,9 +314,10 @@ void loop() {
         }
 
         // --- 3. Non-blocking note off / LED restore
-        if (pad[i].noteHeld && (int32_t)(now - pad[i].noteOffAt) >= 0) {
-            MIDI.sendNoteOff(pad[i].curNote, 0, global.midiChannel);
+        if (pad[i].flashActive && (int32_t)(now - pad[i].noteOffAt) >= 0) {
+            if (pad[i].noteHeld) MIDI.sendNoteOff(pad[i].curNote, 0, pad[i].curChannel);
             pad[i].noteHeld = false;
+            pad[i].flashActive = false;
             neopixelWrite(RGB_PIN, global.idleR, global.idleG, global.idleB);
         }
     }

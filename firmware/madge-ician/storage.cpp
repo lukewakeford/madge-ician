@@ -11,6 +11,7 @@ Preferences prefs;
 
 GlobalConfig global = {1, 50, 50, 50, 50, 0, 1, 63};
 int rimRightColor[3] = {0, 255, 0};
+UtilityConfig utilities[UTILITY_ZONES];
 InputConfig inputs[10] = {
   {true, 60, 250, 80, 5, 255, 0, 0},   {true, 62, 250, 80, 5, 0, 255, 0},
   {false, 64, 250, 80, 5, 0, 0, 255},   {false, 65, 250, 80, 5, 255, 255, 0},
@@ -24,6 +25,7 @@ void saveAllConfigs() {
     prefs.putBytes("global", &global, sizeof(GlobalConfig));
     prefs.putBytes("inputs", &inputs, sizeof(inputs));
     prefs.putBytes("rimRightColor", rimRightColor, sizeof(rimRightColor));
+    prefs.putBytes("utilities-v1", utilities, sizeof(utilities));
     prefs.end();
 }
 
@@ -43,7 +45,22 @@ void loadAllConfigs() {
         rimRightColor[1] = inputs[1].g;
         rimRightColor[2] = inputs[1].b;
     }
+    if (prefs.getBytesLength("utilities-v1") == sizeof(utilities)) {
+        prefs.getBytes("utilities-v1", utilities, sizeof(utilities));
+    }
     prefs.end();
+}
+
+static void sendUtilitiesToWeb() {
+    byte dump[4 + UTILITY_ZONES * 6];
+    int pos = 0;
+    dump[pos++] = 0xF0; dump[pos++] = 0x7D; dump[pos++] = 0x08;
+    for (const auto& u : utilities) {
+        dump[pos++] = u.mode; dump[pos++] = u.channel; dump[pos++] = u.number;
+        dump[pos++] = u.value; dump[pos++] = u.alternate; dump[pos++] = u.noteEnabled;
+    }
+    dump[pos++] = 0xF7;
+    usb_midi.write(dump, pos);
 }
 
 void sendFullStateToWeb() {
@@ -83,6 +100,7 @@ void sendFullStateToWeb() {
 
     dump[pos++] = 0xF7; 
     usb_midi.write(dump, pos);
+    sendUtilitiesToWeb();
 }
 
 void handleSysEx(byte* array, unsigned size) {
@@ -134,5 +152,18 @@ void handleSysEx(byte* array, unsigned size) {
         neopixelWrite(RGB_PIN, global.idleR, global.idleG, global.idleB);
     } else if (type == 0x05 && size == 5) { // Metering subscription / heartbeat
         setMetering(array[3] != 0);
+    } else if (type == 0x07) {
+        // Validate the entire update before changing any setting.
+        if (size != 11 || array[10] != 0xF7 || array[3] >= UTILITY_ZONES ||
+            array[4] > PROGRAM_CHANGE || array[5] > 16 || array[6] > 127 ||
+            array[7] > 127 || array[8] > 127 || array[9] > 1) {
+#if DEBUG_LOG
+            Serial.println("Invalid utility update");
+#endif
+            return;
+        }
+        int zone = array[3];
+        utilities[zone] = {array[4], array[5], array[6], array[7], array[8], array[9]};
+        resetUtilityToggle(zone);
     }
 }

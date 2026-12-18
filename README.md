@@ -32,11 +32,11 @@ Inputs 1 and 2 are wired to a single stereo jack for a **Yamaha 3-zone pad** (su
 ## 🚀 How to Use
 
 1. **Connect.** Wire each pad to a screw terminal (signal and `GND`; each terminal serves two inputs, e.g. `1`, `GND`, `2`). A Yamaha 3-zone pad goes on terminal 1 with a stereo (TRS) cable: tip is input 1, ring is input 2. Plug the board in with USB-C. It shows up as a USB-MIDI device called **Madge-ician**, with no driver needed.
-2. **Enable inputs.** Open the [web console](https://madge.lukewakeford.co.uk/) in Chrome, Edge or Brave, pick an input and switch **Enabled** on (only the three-zone pad starts enabled). Hit the pad to see it in the MIDI monitor, adjust the **Threshold** if needed, then click **Save Settings** to keep the changes.
+2. **Enable inputs.** Open the [web console](https://madge.dev/) in Chrome, Edge or Brave, pick an input and switch **Enabled** on (only the three-zone pad starts enabled). Hit the pad to see it in the MIDI monitor, adjust the **Threshold** if needed, then click **Save Settings** to keep the changes.
 3. **Play sounds.** In a sampler such as [Sitala](https://decomposer.de/sitala/) or a DAW instrument, choose Madge-ician as the MIDI input and match the channel (1 by default). Hit a pad.
 
 ### The MIDI messages
-* Each hit sends a Note On, with velocity 1 to 127 from how hard you hit, and a Note Off 50 ms later.
+* With a note configured, each accepted hit sends a Note On with velocity 1 to 127, followed by a Note Off 50 ms later. Leave the note empty for utility-only output.
 * Configure each input's note in the console. The list button offers General MIDI drum presets, including kick 36, snare 38 and closed hi-hat 42.
 * The factory notes are 60, 62 and 63 for the three-zone pad's center, left and right, then 64, 65, 67, 69, 71, 72, 74 and 76 for console inputs 2–9. Choose notes that match the sounds in your instrument. **Reset All Inputs to Factory Defaults** restores these values.
 
@@ -58,9 +58,13 @@ Configure inputs, notes, colors and trigger settings in real time through the we
 
 ![Web console showing three-zone settings, input meters, MIDI monitor and global settings](docs/web-console.png)
 
-* **URL:** [madge.lukewakeford.co.uk](https://madge.lukewakeford.co.uk/)
+* **URL:** [madge.dev](https://madge.dev/)
 * **Live Sync:** The console pulls current settings from the ESP32-S3 via SysEx on connection.
 * **Layout:** Pick an input with the number row, then edit it in the left panel. Console input 1 combines physical inputs 1 and 2 for the three-zone pad; console inputs 2–9 correspond to physical inputs 3–10. The input meters and MIDI monitor are in the middle and global settings are on the right.
+* **Input tabs:** **Notes & Colors** contains the MIDI notes and hit colors. **Utilities** configures one optional utility action per input, with separate actions for the center, left rim and right rim of input 1. **Trigger** contains threshold, mask time and scan time; these settings are shared by all three zones of input 1.
+* **Utility actions:** Choose a fixed-value CC, velocity CC, alternating-value CC, or Program Change. Utility messages use their own MIDI channel or follow the global channel. They are sent alongside notes; clear a zone's note field to send only its utility action. An empty note does not disable triggering or the hit color. Both the input and, for rim actions, the rim switches must be enabled.
+* **Utility values:** CC numbers and fixed values range from 0 to 127; velocity CC uses the hit velocity (1–127). Toggle CC starts with **Value**, then alternates with **Alternate Value**; restarting the board or editing the action resets the toggle. Program Change uses values 0–127, which some software displays as programs 1–128. Utility actions and empty notes require updated firmware. New and upgraded boards default to notes enabled and utilities off.
+* **MIDI monitor:** Displays Note On, CC and Program Change messages. Utility actions use the same threshold, scan, mask and crosstalk filtering as notes. Clock and tap-tempo output are not included.
 * **Input meters:** Switch on **Monitoring** above the MIDI monitor to see each enabled piezo's recent raw peak (0–4095) and base threshold marker, including signals below the threshold. The three-zone pad uses its center piezo for all zones. Monitoring starts off, pauses while the tab is hidden, and stops when the console closes. The threshold may temporarily rise after a hit; masking and crosstalk can also prevent a note. Metering and separate right rim color require updated firmware.
 * **Persistent Storage:** Changes apply live. Use **Save Settings** (top right) to write them to the ESP32's non-volatile storage (NVS) so they persist after power cycles.
 * **Demo Mode:** Explore the interface without a board connected.

@@ -214,6 +214,7 @@
 <div class="container">
     <header class="topbar">
         <h1>Madge-ician Console</h1>
+        <select id="devicePicker" hidden aria-label="MIDI device" onchange="chooseDevice(this.value)"></select>
         <button id="saveBtn" class="btn-save" onclick="commitToFlash()">Save Settings</button>
         <button id="exitDemoBtn" class="btn-exit-demo" onclick="exitDemoMode()">Exit Demo</button>
     </header>
@@ -365,15 +366,29 @@
     const defaultUtility = () => ({ mode: 0, channel: 0, number: 0, value: 127, alternate: 0, noteEnabled: 1 });
     const utilities = Array.from({ length: 11 }, defaultUtility);
 
+    let scanMIDI = () => {};
+
     async function setupMIDI() {
         if (!navigator.requestMIDIAccess) return;
         const access = await navigator.requestMIDIAccess({ sysex: true });
-        const scan = () => {
+        const scan = scanMIDI = () => {
             if (isDemoMode) return;
             const outputs = Array.from(access.outputs.values());
             const inputs = Array.from(access.inputs.values());
-            const nextOut = outputs.find(o => o.name.toLowerCase().match(/madge|tinyusb|esp32/));
-            const nextIn = inputs.find(i => i.name.toLowerCase().match(/madge|tinyusb|esp32/));
+            const isMadge = p => /madge|tinyusb|esp32/.test(p.name.toLowerCase());
+            // Same-named ports are told apart by their order, so the key is "name#n"
+            const keyed = list => { const seen = {}; return list.filter(isMadge).map(p => ({ port: p, key: `${p.name}#${seen[p.name] = (seen[p.name] ?? -1) + 1}` })); };
+            const outs = keyed(outputs), ins = keyed(inputs);
+            const chosen = outs.find(o => o.key === localStorage.getItem('madgeDevice')) || outs[0];
+            const nextOut = chosen?.port;
+            const nextIn = (ins.find(i => i.key === chosen?.key) || ins[0])?.port;
+            const picker = document.getElementById('devicePicker');
+            picker.hidden = outs.length < 2;
+            picker.replaceChildren(...outs.map(o => {
+                const opt = new Option(`${o.port.name}${o.port.manufacturer ? ' - ' + o.port.manufacturer : ''} (port ${o.port.id})`, o.key);
+                opt.selected = o === chosen;
+                return opt;
+            }));
             if (midiIn && midiIn !== nextIn) midiIn.onmidimessage = null;
             if (midiOut !== nextOut || midiIn !== nextIn) {
                 lastMeterAt = 0;
@@ -397,6 +412,11 @@
         };
         access.onstatechange = scan;
         scan();
+    }
+
+    function chooseDevice(key) {
+        localStorage.setItem('madgeDevice', key);
+        scanMIDI();
     }
 
     function enterDemoMode() {

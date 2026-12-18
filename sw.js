@@ -1,4 +1,4 @@
-const CACHE = 'madge-console-v6';
+const CACHE = 'madge-console-v7';
 const SHELL = ['./', 'index.html'];
 
 self.addEventListener('install', (e) => {

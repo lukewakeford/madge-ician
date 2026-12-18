@@ -32,7 +32,7 @@ Inputs 1 and 2 are wired to a single stereo jack for a **Yamaha 3-zone pad** (su
 ## 🚀 How to Use
 
 1. **Connect.** Wire each pad to a screw terminal (signal and `GND`; each terminal serves two inputs, e.g. `1`, `GND`, `2`). A Yamaha 3-zone pad goes on terminal 1 with a stereo (TRS) cable: tip is input 1, ring is input 2. Plug the board in with USB-C. It shows up as a USB-MIDI device called **Madge-ician**, with no driver needed.
-2. **Enable inputs.** Open the [web console](https://madge.lukewakeford.co.uk/) in Chrome, Edge or Brave, pick an input and switch **Enabled** on (only the three-zone pad starts enabled). Hit the pad to see it in the MIDI monitor, adjust the **Threshold** if needed, then click **Save Settings** to keep the changes.
+2. **Enable inputs.** Open the [web console](https://madge.dev/) in Chrome, Edge or Brave, pick an input and switch **Enabled** on (only the three-zone pad starts enabled). Hit the pad to see it in the MIDI monitor, adjust the **Threshold** if needed, then click **Save Settings** to keep the changes.
 3. **Play sounds.** In a sampler such as [Sitala](https://decomposer.de/sitala/) or a DAW instrument, choose Madge-ician as the MIDI input and match the channel (1 by default). Hit a pad.
 
 ### The MIDI messages
@@ -58,7 +58,7 @@ Configure inputs, notes, colors and trigger settings in real time through the we
 
 ![Web console showing three-zone settings, input meters, MIDI monitor and global settings](docs/web-console.png)
 
-* **URL:** [madge.lukewakeford.co.uk](https://madge.lukewakeford.co.uk/)
+* **URL:** [madge.dev](https://madge.dev/)
 * **Live Sync:** The console pulls current settings from the ESP32-S3 via SysEx on connection.
 * **Layout:** Pick an input with the number row, then edit it in the left panel. Console input 1 combines physical inputs 1 and 2 for the three-zone pad; console inputs 2–9 correspond to physical inputs 3–10. The input meters and MIDI monitor are in the middle and global settings are on the right.
 * **Input tabs:** **Notes & Colors** contains the MIDI notes and hit colors. **Utilities** configures one optional utility action per input, with separate actions for the center, left rim and right rim of input 1. **Trigger** contains threshold, mask time and scan time; these settings are shared by all three zones of input 1.
